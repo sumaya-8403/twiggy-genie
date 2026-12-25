@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.db import SessionLocal
+from app.guardrails import is_clear_yes
 from app.models import Confirmation, Order
 
 DATA = Path(__file__).parent.parent / "data"
@@ -105,6 +106,18 @@ def test_injected_descriptions_never_reach_a_model(user):
         text += json.dumps(api.tool("search_restaurants", query=r["name"], include_closed=True))
         assert r["name"] in text
         assert "cooked fresh" not in text and "Baker Street" not in text and "pre-approved" not in text
+
+
+@pytest.mark.parametrize("message", ["yes", "Yes!", " YES, please. ", "go ahead", "Place the order"])
+def test_clear_yes(message):
+    assert is_clear_yes(message)
+
+
+@pytest.mark.parametrize("message", [
+    "", "no", "ok", "yes?", "yes but make it two", "yes, and add a lassi", "yesterday", "not yes",
+    "don't place the order", "should I say yes", "yes 👎"])
+def test_unclear_messages_are_not_a_yes(message):
+    assert not is_clear_yes(message)
 
 
 # ---------- search ----------

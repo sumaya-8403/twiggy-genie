@@ -106,3 +106,12 @@ class OrderItem(Base):
     name: Mapped[str]
     price: Mapped[int]
     quantity: Mapped[int]
+
+
+class Chat(Base):
+    """One Genie conversation per user. Kept in the database so a server restart loses nothing."""
+    __tablename__ = "chats"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    # The preview the user was just shown. Only their very next message can say yes to it.
+    pending_confirmation_id: Mapped[str | None]

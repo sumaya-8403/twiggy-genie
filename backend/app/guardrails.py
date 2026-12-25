@@ -59,3 +59,17 @@ def blocked_reason(user: User, dish: Dish, extra_allergens: list[str] = []) -> t
 def check_dish(user: User, dish: Dish) -> None:
     if reason := blocked_reason(user, dish):
         raise TwiggyError(*reason)
+
+
+# The whole message must be one of these, so "yes but make it two" is not a yes.
+CLEAR_YES = {
+    "yes", "yeah", "yep", "haan", "yes please", "yes go ahead", "go ahead", "confirm",
+    "yes confirm", "confirm order", "place order", "place the order", "yes place it",
+    "yes place the order", "yes order it",
+}
+
+
+def is_clear_yes(message: str) -> bool:
+    """True only for a plain yes. Anything unclear is a no: asking again costs less than a wrong order."""
+    words = " ".join(message.lower().replace(",", " ").split())
+    return words.strip(" .!") in CLEAR_YES
