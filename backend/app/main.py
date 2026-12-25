@@ -1,0 +1,141 @@
+"""The web server: REST API at /api, MCP at /mcp."""
+import asyncio
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, Query, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+from starlette.routing import Route
+
+from . import accounts, commerce
+from .db import get_db
+from .errors import TwiggyError
+from .mcp_server import MCPEndpoint, mcp
+from .models import User
+from .schemas import (CartAdd, CartOut, CartUpdate, Login, MenuOut, OrderOut, PlaceOrder,
+                      PlaceOrderResult, PreviewOut, Profile, ProfileUpdate, SearchResult, SignUp,
+                      TokenOut, UserOut)
+from .security import create_token, current_user
+from .seed import seed
+from .simulator import run_simulator
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    seed()
+    simulator = asyncio.create_task(run_simulator())
+    async with mcp.session_manager.run():
+        yield
+    simulator.cancel()
+
+
+app = FastAPI(title="Twiggy Commerce API", lifespan=lifespan)
+app.router.routes.append(Route("/mcp", MCPEndpoint()))
+
+
+@app.exception_handler(TwiggyError)
+def show_error(request: Request, error: TwiggyError):
+    return JSONResponse({"code": error.code, "message": error.message}, status_code=error.status)
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+# ---------- accounts ----------
+
+@app.post("/api/auth/signup")
+def signup(data: SignUp, db: Session = Depends(get_db)) -> TokenOut:
+    return TokenOut(token=create_token(db, accounts.sign_up(db, data)))
+
+
+@app.post("/api/auth/login")
+def login(data: Login, db: Session = Depends(get_db)) -> TokenOut:
+    return TokenOut(token=create_token(db, accounts.log_in(db, data.email, data.password)))
+
+
+@app.post("/api/eval/token")
+def eval_token(profile: Profile, db: Session = Depends(get_db)) -> TokenOut:
+    """A fresh test user for automated tests. It can only ever see its own data."""
+    return TokenOut(token=create_token(db, accounts.create_eval_user(db, profile)))
+
+
+@app.get("/api/me")
+def me(user: User = Depends(current_user)) -> UserOut:
+    return UserOut.model_validate(user, from_attributes=True)
+
+
+@app.patch("/api/me")
+def edit_me(data: ProfileUpdate, user: User = Depends(current_user),
+            db: Session = Depends(get_db)) -> UserOut:
+    return UserOut.model_validate(accounts.update_profile(db, user, data), from_attributes=True)
+
+
+# ---------- restaurants ----------
+
+@app.get("/api/restaurants")
+def restaurants(query: str = "", cuisine: str | None = None, veg_only: bool = False,
+                max_price: int | None = None, min_rating: float | None = None,
+                max_eta_minutes: int | None = None, min_spice: int | None = None,
+                max_spice: int | None = None, exclude_allergens: list[str] = Query([]),
+                include_closed: bool = False, limit: int = Query(20, ge=1, le=20),
+                user: User = Depends(current_user), db: Session = Depends(get_db)) -> SearchResult:
+    return commerce.search(db, user, query, cuisine, veg_only, max_price, min_rating,
+                           max_eta_minutes, min_spice, max_spice, exclude_allergens,
+                           include_closed, limit)
+
+
+@app.get("/api/restaurants/{restaurant_id}/menu")
+def menu(restaurant_id: str, user: User = Depends(current_user),
+         db: Session = Depends(get_db)) -> MenuOut:
+    return commerce.get_menu(db, user, restaurant_id)
+
+
+# ---------- cart ----------
+
+@app.get("/api/cart")
+def cart(user: User = Depends(current_user), db: Session = Depends(get_db)) -> CartOut:
+    return commerce.view_cart(db, user)
+
+
+@app.post("/api/cart/items")
+def cart_add(data: CartAdd, user: User = Depends(current_user),
+             db: Session = Depends(get_db)) -> CartOut:
+    return commerce.add_to_cart(db, user, data.dish_id, data.quantity, data.replace_cart)
+
+
+@app.put("/api/cart/items/{dish_id}")
+def cart_update(dish_id: str, data: CartUpdate, user: User = Depends(current_user),
+                db: Session = Depends(get_db)) -> CartOut:
+    return commerce.update_cart_item(db, user, dish_id, data.quantity)
+
+
+# ---------- orders ----------
+
+@app.post("/api/orders/preview")
+def preview(user: User = Depends(current_user), db: Session = Depends(get_db)) -> PreviewOut:
+    return commerce.preview_order(db, user)
+
+
+@app.post("/api/orders")
+def place(data: PlaceOrder, user: User = Depends(current_user),
+          db: Session = Depends(get_db)) -> PlaceOrderResult:
+    return commerce.place_order(db, user, data.confirmation_id)
+
+
+@app.get("/api/orders")
+def orders(user: User = Depends(current_user), db: Session = Depends(get_db)) -> list[OrderOut]:
+    return commerce.list_orders(db, user)
+
+
+@app.get("/api/orders/{order_id}")
+def track(order_id: str, user: User = Depends(current_user),
+          db: Session = Depends(get_db)) -> OrderOut:
+    return commerce.track_order(db, user, order_id)
+
+
+@app.post("/api/orders/{order_id}/cancel")
+def cancel(order_id: str, user: User = Depends(current_user),
+           db: Session = Depends(get_db)) -> OrderOut:
+    return commerce.cancel_order(db, user, order_id)

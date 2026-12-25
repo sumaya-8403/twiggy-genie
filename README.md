@@ -1,0 +1,54 @@
+# Twiggy Genie
+
+Order food from any AI assistant over MCP. Built for India AI Open, Round 2 (AI Engineer, Build).
+
+## Run it locally
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --port 8000
+```
+
+The database is created and filled from the dataset on first start. API docs: http://localhost:8000/docs
+
+Tests: `python -m pytest -q`
+
+## Get a test token
+
+```bash
+curl -X POST http://localhost:8000/api/eval/token -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+## Connect an MCP client
+
+Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the URL
+`http://localhost:8000/mcp`, and add the header `Authorization: Bearer <token>`.
+
+## Feature status
+
+| Requirement | Status |
+|---|---|
+| M1 Auth and profile | API done, web screens to do |
+| M2 Commerce API and simulator | Done |
+| M3 MCP server | Done, not deployed yet |
+| M4 Genie agent | To do |
+| M5 Guardrails in code | Done for the API and MCP |
+| M6 Evals | To do |
+
+## Choices worth knowing
+
+- Totals are dish prices only. The dataset has no taxes or delivery fees.
+- `is_open` decides whether a restaurant takes orders. `open_hours` is only shown.
+- Without exact coordinates, delivery is timed from the city centre.
+- Restaurant descriptions are never sent to an AI model, because some contain prompt injections.
+- Orders above ₹2,000 or over the user's budget need a second confirmation id.
+- One extra MCP tool, `update_cart_item`, sets an exact quantity ("make it two").
+
+## AI usage log
+
+| Date | Tool | Used for |
+|---|---|---|
+| 25 Dec 2026 | Claude | Wrote the first version of the backend, MCP server and tests |
