@@ -53,3 +53,4 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 |---|---|---|
 | 25 Dec 2026 | Claude | Wrote the first version of the backend, MCP server and tests |
 | 25 Dec 2026 | Claude Code | Set up the project, planned Genie, wrote the "clear yes" check, the chat table and their tests |
+| 25 Dec 2026 | Claude Code | Wrote `genie.py` (the loop between Gemini and the MCP tools) and its tests |

@@ -25,3 +25,7 @@ CITY_CENTRES = {
     "Chennai": (13.0827, 80.2707),
     "Pune": (18.5204, 73.8567),
 }
+
+# Genie, the chat agent.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+MCP_URL = os.getenv("MCP_URL", f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp")
