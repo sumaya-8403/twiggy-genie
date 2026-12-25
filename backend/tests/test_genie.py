@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import httpx2
 import pytest
-from google.genai import types
+from google.genai import errors, types
 
 from app import genie
 from app.db import SessionLocal
@@ -24,6 +24,8 @@ class FakeGemini:
     async def generate_content_stream(self, model, contents, config):
         self.seen.append(SimpleNamespace(contents=list(contents), config=config))
         parts = self.script.pop(0)
+        if isinstance(parts, Exception):
+            raise parts
 
         async def chunks():
             for part in parts:  # one part per chunk, like a real stream
@@ -212,9 +214,10 @@ def test_double_click_is_not_two_yeses(user, gemini):
 def test_cart_changed_after_the_preview(user, gemini):
     api = previewed(user, gemini)
     api.add("D0001")  # for example from the cart panel
-    gemini.script = [use("preview_order"), say("Your cart changed.")]
+    calls = len(gemini.seen)
     events = chat(api, "yes")
     assert orders(api) == [] and "CART_CHANGED" in events[1]["result"]["error"]
+    assert len(gemini.seen) == calls  # Gemini once "helpfully" undid the user's change here
     assert "₹686" in events[-1]["text"]  # asks again, with the new total
     chat(api, "yes")
     assert orders(api)[0]["total"] == 686
@@ -299,6 +302,58 @@ def test_untracked_allergy_always_gets_a_warning(user, gemini):
     gemini.script = [use("update_profile", add_allergens=["sesame"]),
                      use("search_restaurants", exclude_allergens=["sesame"]),
                      use("preview_order"), say("I'll watch out for sesame!")]  # a false promise
-    texts = [e["text"] for e in chat(api, "I'm allergic to sesame, order my cart") if e["type"] == "text"]
+    texts = [e["text"] for e in chat(api, "I'm allergic to sesame, order my cart") if "text" in e]
     assert len(texts) == 3 and "can't check for it" in texts[1] and "'sesame'" in texts[1]  # warned once
     assert "Reply **yes**" in texts[2]  # and before the question
+
+
+# ---------- the chat endpoint ----------
+
+def post(api, message):
+    response = api.post("/chat", message=message)
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(line.removeprefix("data: ")) for line in response.text.split("\n\n") if line]
+
+
+def test_order_over_the_chat_endpoint(user, gemini):
+    api = user()
+    api.add("D0001")
+    gemini.script = [use("preview_order"), say("A classic.")]
+    assert [e["type"] for e in post(api, "checkout")] == ["tool_call", "tool_result", "text", "confirm", "done"]
+    assert "Order placed!" in post(api, "yes")[2]["text"] and len(orders(api)) == 1
+
+
+def test_chat_needs_a_login_and_a_message(server, user):
+    assert server.post("/api/chat", json={"message": "hi"}).status_code == 401
+    assert user().post("/chat", message="").status_code == 422
+
+
+@pytest.mark.parametrize("problem, words", [
+    (errors.ServerError(503, {"error": {"message": "secret detail"}}), "very busy"),
+    (errors.ClientError(429, {"error": {"message": "secret detail"}}), "very busy"),
+    (httpx2.ConnectTimeout("secret detail"), "very busy"),
+    (ValueError("secret detail"), "went wrong")])
+def test_problems_become_a_friendly_message(user, gemini, problem, words):
+    api = user()
+    gemini.script = [problem, say("Back again!")]
+    error, done = post(api, "hello")
+    assert error["type"] == "error" and words in error["message"] and "secret" not in error["message"]
+    assert done == {"type": "done"}
+    assert post(api, "hello")[0]["text"] == "Back again!"  # not stuck as busy
+
+
+def test_new_chat_forgets_and_cancels_the_waiting_order(user, gemini):
+    api = previewed(user, gemini)
+    api.client.delete("/api/chat", headers=api.headers)
+    gemini.script = [say("Hi! What would you like?")]
+    chat(api, "yes")
+    assert orders(api) == [] and len(gemini.seen[-1].contents) == 1
+
+
+def test_long_chats_are_trimmed_to_whole_turns(user, gemini):
+    api = user()
+    for number in range(genie.KEEP_MESSAGES + 3):
+        gemini.script = [use("view_cart"), say("ok")]
+        chat(api, f"message {number}")
+    sent = gemini.seen[-2].contents
+    assert sent[0].parts[0].text == "message 2" and sent[-1].parts[0].text == "message 12"

@@ -4,6 +4,7 @@ Gemini can fill the cart and ask for a preview, but it can't order. An order is 
 and only when the user's next message after seeing the preview is a clear yes.
 """
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -11,9 +12,10 @@ from functools import lru_cache
 
 import httpx2
 from google import genai
-from google.genai import types
+from google.genai import errors, types
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from sqlalchemy import delete
 from starlette.concurrency import run_in_threadpool
 
 from .config import GEMINI_MODEL, MCP_URL
@@ -23,6 +25,7 @@ from .guardrails import is_clear_yes, stated_limits
 from .models import Chat, User
 
 MAX_STEPS = 8  # model calls per message, so a confused model can't loop forever
+KEEP_MESSAGES = 10  # user messages Genie remembers, so long chats don't get slow and costly
 HIDDEN_TOOLS = {"place_order"}  # Gemini is never offered these, and is refused if it tries
 
 PROMPT = """You are Genie, the food ordering assistant of Twiggy. Be warm and brief, and reply in the
@@ -34,6 +37,7 @@ user's language.
   make a sensible choice and say what you chose.
 - "Under 300" is a limit on the whole order, not on each dish.
 - To change a quantity, call update_cart_item with the new total quantity. 0 removes the dish.
+- Never undo or reduce what the user put in the cart. If it goes over their budget, just say so.
 - If something can't be ordered, say why and offer a safe alternative.
 - If a tool returns an error, say plainly what was not done. Never say you noted or saved it,
   and never promise to watch out for an allergen Twiggy doesn't track.
@@ -50,7 +54,9 @@ user's language.
 
 @lru_cache
 def gemini_client() -> genai.Client:
-    return genai.Client()  # reads GEMINI_API_KEY from the environment
+    """Reads GEMINI_API_KEY from the environment. Gives up quickly, so the user isn't left waiting."""
+    return genai.Client(http_options=types.HttpOptions(
+        timeout=20_000, retry_options=types.HttpRetryOptions(attempts=2)))
 
 
 def http_client(token: str) -> httpx2.AsyncClient:
@@ -86,10 +92,22 @@ def open_chat(user_id: int) -> tuple[list[types.Content], str | None]:
         return [types.Content.model_validate(c) for c in chat.history], waiting
 
 
+def recent(history: list[types.Content]) -> list[types.Content]:
+    """Cut at a user message, because Gemini rejects a history that starts halfway through a turn."""
+    starts = [i for i, c in enumerate(history) if c.role == "user" and c.parts[0].text]
+    return history[starts[-KEEP_MESSAGES]:] if len(starts) > KEEP_MESSAGES else history
+
+
+def forget_chat(user_id: int) -> None:
+    with SessionLocal() as db:
+        db.execute(delete(Chat).where(Chat.user_id == user_id))
+        db.commit()
+
+
 def save_chat(user_id: int, history: list[types.Content], waiting: str | None) -> None:
     with SessionLocal() as db:
         chat = db.get(Chat, user_id) or Chat(user_id=user_id)
-        chat.history = [c.model_dump(mode="json", exclude_none=True) for c in history]
+        chat.history = [c.model_dump(mode="json", exclude_none=True) for c in recent(history)]
         chat.pending_confirmation_id = waiting
         db.add(chat)
         db.commit()
@@ -122,7 +140,8 @@ busy: set[int] = set()  # users whose last message is still being answered
 
 
 async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
-    """Answer one user message. Yields events for the browser: text, tool_call and tool_result."""
+    """Answer one user message. Yields events for the browser: tool_call, tool_result, text, and
+    confirm, which is the question a yes will answer."""
     if user_id in busy:  # so a double-clicked yes can't also answer the second ask
         raise TwiggyError("BUSY", "Genie is still answering your last message.", 409)
     busy.add(user_id)
@@ -137,11 +156,17 @@ async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
                 yield {"type": "tool_result", "name": "update_profile", "result": saved}
                 yield {"type": "text", "text": saved_text(limits)}
 
-            order = None
+            order, why = None, "this order needs a second yes"
             if waiting and is_clear_yes(message):  # the only place an order can be placed
                 yield {"type": "tool_call", "name": "place_order", "arguments": {}}
                 order = await run_tool(mcp, "place_order", {"confirmation_id": waiting})
                 yield {"type": "tool_result", "name": "place_order", "result": without_id(order)}
+                if any(code in order.get("error", "") for code in ("CART_CHANGED", "CONFIRMATION_EXPIRED")):
+                    # Nothing to think about: show the order as it is now, and ask again.
+                    why = "your bag changed or the preview expired, so please check it again"
+                    preview = await run_tool(mcp, "preview_order", {})
+                    if "error" not in preview:
+                        order = {"placed": False, "ask_again": preview}
                 if "error" in order:
                     message += f"\n(Twiggy did not place the order: {order['error']})"
             history.append(types.Content(role="user", parts=[types.Part(text=message)]))
@@ -149,7 +174,7 @@ async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
             if order and "error" not in order:  # no need for Gemini here
                 turn.preview = order["ask_again"]  # empty once the order is placed
                 text = (placed_text(order["order"]) if order["placed"]
-                        else "Not placed yet: this order needs a second yes.")
+                        else f"Not placed yet: {why}.")
                 history.append(types.Content(role="model", parts=[types.Part(text=text)]))
                 yield {"type": "text", "text": text}
             else:
@@ -161,7 +186,7 @@ async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
             yield {"type": "text", "text": f"\n\n⚠️ {warning}"}
         if turn.preview:
             # Kept out of the history: when Gemini saw this text, it started writing its own copies.
-            yield {"type": "text", "text": "\n\n" + question_text(turn.preview)}
+            yield {"type": "confirm", "text": "\n\n" + question_text(turn.preview)}
         await run_in_threadpool(save_chat, user_id, history,
                                 turn.preview["confirmation_id"] if turn.preview else None)
     finally:
@@ -177,7 +202,7 @@ def saved_text(limits: dict) -> str:
 def question_text(preview: dict) -> str:
     """Written by code, not Gemini, so the user always approves the real items and total."""
     cart = preview["cart"]
-    items = [f"- {i['quantity']} × {i['name']}: ₹{i['line_total']}" for i in cart["items"]]
+    items = [f"{i['quantity']} × {i['name']}: ₹{i['line_total']}" for i in cart["items"]]
     warnings = ["⚠️ " + w.replace("the user's", "your") for w in preview["warnings"]]
     return "\n".join([
         f"**Your order from {cart['restaurant_name']}**", *items, "",
@@ -249,9 +274,40 @@ async def _config(mcp: Client, user: User) -> types.GenerateContentConfig:
 
 async def _stream(history: list, config: types.GenerateContentConfig) -> AsyncIterator[types.Part]:
     """Gemini's reply, part by part, as it is written."""
-    stream = await gemini_client().aio.models.generate_content_stream(
-        model=GEMINI_MODEL, contents=history, config=config)
-    async for chunk in stream:
-        if chunk.candidates and chunk.candidates[0].content:
-            for part in chunk.candidates[0].content.parts or []:
-                yield part
+    try:
+        chunks = await gemini_client().aio.models.generate_content_stream(
+            model=GEMINI_MODEL, contents=history, config=config)
+        async for chunk in chunks:
+            if chunk.candidates and chunk.candidates[0].content:
+                for part in chunk.candidates[0].content.parts or []:
+                    yield part
+    except (errors.APIError, httpx2.HTTPError) as error:  # overloaded, over quota or too slow
+        logging.warning("Gemini failed: %s", error)
+        # Safe to promise: Gemini is never involved in placing an order.
+        raise TwiggyError("GENIE_BUSY", "Genie is very busy right now. Nothing was ordered. "
+                                        "Please try again in a minute.", 503)
+
+
+# ---------- streaming to the browser ----------
+
+async def stream(message: str, token: str, user_id: int) -> AsyncIterator[str]:
+    """The reply as server-sent events. Problems become an event too, so the chat never just stops."""
+    try:
+        async for event in reply(message, token, user_id):
+            yield _sse(event)
+    except Exception as error:
+        yield _sse({"type": "error", "message": _friendly(error)})
+    yield _sse({"type": "done"})
+
+
+def _sse(event: dict) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+def _friendly(error: Exception) -> str:
+    while isinstance(error, ExceptionGroup):  # the MCP client wraps errors raised while it is open
+        error = error.exceptions[0]
+    if isinstance(error, TwiggyError):
+        return error.message
+    logging.error("Genie failed", exc_info=error)
+    return "Something went wrong. Please check your orders before trying again."

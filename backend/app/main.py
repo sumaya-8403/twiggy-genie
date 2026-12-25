@@ -3,19 +3,20 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from starlette.routing import Route
 
-from . import accounts, commerce
+from . import accounts, commerce, genie
 from .db import get_db
 from .errors import TwiggyError
 from .mcp_server import MCPEndpoint, mcp
 from .models import User
-from .schemas import (CartAdd, CartOut, CartUpdate, Login, MenuOut, OrderOut, PlaceOrder,
+from .schemas import (CartAdd, CartOut, CartUpdate, ChatMessage, Login, MenuOut, OrderOut, PlaceOrder,
                       PlaceOrderResult, PreviewOut, Profile, ProfileUpdate, SearchResult, SignUp,
                       TokenOut, UserOut)
-from .security import create_token, current_user
+from .security import bearer, create_token, current_user
 from .seed import seed
 from .simulator import run_simulator
 
@@ -139,3 +140,22 @@ def track(order_id: str, user: User = Depends(current_user),
 def cancel(order_id: str, user: User = Depends(current_user),
            db: Session = Depends(get_db)) -> OrderOut:
     return commerce.cancel_order(db, user, order_id)
+
+
+# ---------- Genie ----------
+
+@app.post("/api/chat")
+def chat(data: ChatMessage, user: User = Depends(current_user), db: Session = Depends(get_db),
+         credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> StreamingResponse:
+    """Talk to Genie. Streams events: tool_call, tool_result, text, confirm, error, and done."""
+    db.close()  # a reply can take a while, so don't hold a database connection for all of it
+    return StreamingResponse(genie.stream(data.message, credentials.credentials, user.id),
+                             media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.delete("/api/chat")
+def new_chat(user: User = Depends(current_user)) -> dict:
+    """Start again. This also cancels an order waiting for a yes."""
+    genie.forget_chat(user.id)
+    return {"ok": True}

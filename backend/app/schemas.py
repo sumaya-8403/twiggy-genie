@@ -144,3 +144,7 @@ class CartUpdate(BaseModel):
 
 class PlaceOrder(BaseModel):
     confirmation_id: str
+
+
+class ChatMessage(BaseModel):
+    message: str = Field(min_length=1, max_length=1000)
