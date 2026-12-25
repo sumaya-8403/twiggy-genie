@@ -139,6 +139,19 @@ def test_search_says_why_nothing_fits(user):
     assert "shellfish" in found["blocked_matches"][0]
 
 
+def test_search_finds_food_not_just_restaurant_names(user):
+    def dishes(query, city="Bengaluru"):
+        found = user(city=city).get("/restaurants", query=query).json()["restaurants"]
+        return [(r["name"], d["name"]) for r in found for d in r["dishes"]]
+
+    assert dishes("biryani") == []  # Biryani Express 31 sells only desserts
+    assert dishes("dosa") and all("Dosa" in dish for _, dish in dishes("dosa"))
+    assert dishes("chicken biryanis", "Mumbai")
+    assert {place for place, _ in dishes("dosa junction 7")} == {"Dosa Junction 7"}  # not 97
+    assert dishes("masala dosa chaat hub") and dishes("south indian")
+    assert dishes("spice house 7") == []  # sample intent 6 asks for it, but it doesn't exist
+
+
 # ---------- cart ----------
 
 def test_closed_and_faraway_restaurants(user):

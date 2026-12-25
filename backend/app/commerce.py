@@ -56,9 +56,16 @@ def _dish_out(user: User, dish: Dish, extra_allergens: list[str] = []) -> DishOu
 
 
 def _matches(query: str, dish: Dish) -> bool:
-    """Every word must appear in the dish, cuisine or restaurant name ('biryanis' finds 'biryani')."""
-    text = f"{dish.name} {dish.restaurant.cuisine} {dish.restaurant.name}".lower()
-    return all(word in text or word.rstrip("s") in text for word in query.lower().split())
+    """Every word must be in the dish or cuisine ('biryanis' finds 'biryani') or the restaurant's name.
+
+    One word alone is never taken as a restaurant, or 'biryani' would find desserts at Biryani Express.
+    """
+    food = f"{dish.name} {dish.restaurant.cuisine}".lower()
+    others = [w for w in query.lower().split() if w not in food and w.rstrip("s") not in food]
+    if not others:
+        return True
+    place = dish.restaurant.name.lower().split()
+    return set(others) <= set(place) and len(set(query.lower().split()) & set(place)) >= 2
 
 
 def search(db: Session, user: User, query: str = "", cuisine: str | None = None,
