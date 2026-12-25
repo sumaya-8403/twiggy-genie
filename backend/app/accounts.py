@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from .config import CITY_CENTRES
 from .errors import TwiggyError
-from .guardrails import clean_allergens, clean_diet
+from .guardrails import check_not_looser, clean_allergens, clean_diet, tracked_names
 from .models import User
 from .schemas import Profile, ProfileUpdate, SignUp
 from .security import hasher, password_matches
@@ -68,4 +68,18 @@ def update_profile(db: Session, user: User, data: ProfileUpdate) -> User:
                 user.lat, user.lng = CITY_CENTRES[value]
         setattr(user, field, value)
     db.commit()
+    return user
+
+
+def update_profile_from_chat(db: Session, user: User, add_allergens: list[str], diet: str | None,
+                             budget: int | None, city: str | None, address: str | None) -> User:
+    """For AI assistants. They can make the profile stricter, never looser."""
+    check_not_looser(user, clean_diet(diet) if diet else None, budget)
+    if city and clean_city(city) != user.city and not address:
+        raise TwiggyError("ADDRESS_NEEDED", "Ask for the full address in the new city too.")
+    known = [name for name in add_allergens if tracked_names(name)]
+    changes = {"allergens": user.allergens + known, "diet": diet, "budget": budget,
+               "city": city, "address": address}
+    update_profile(db, user, ProfileUpdate(**{k: v for k, v in changes.items() if v}))
+    clean_allergens(add_allergens)  # everything else is saved by now; this reports an unknown one
     return user

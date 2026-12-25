@@ -59,10 +59,10 @@ def chat(api, *messages):
     """Send messages. Several at once means they arrive together, like a double click."""
     token = api.headers["Authorization"].removeprefix("Bearer ")
     with SessionLocal() as db:
-        user = user_from_token(db, token)
+        user_id = user_from_token(db, token).id
 
     async def collect(message):
-        return [event async for event in genie.reply(message, token, user)]
+        return [event async for event in genie.reply(message, token, user_id)]
 
     async def send_all():
         return await asyncio.gather(*map(collect, messages), return_exceptions=True)
@@ -229,3 +229,76 @@ def test_a_failed_turn_leaves_nothing_to_approve(user, gemini, script):
     gemini.script = [say("What would you like?")]
     chat(api, "yes")  # also shows the user isn't stuck as busy
     assert orders(api) == []
+
+
+# ---------- saving lasting facts ----------
+
+def me(api):
+    return api.get("/me").json()
+
+
+@pytest.mark.parametrize("message, allergens, diet", [
+    ("I'm allergic to soy", ["soy"], "nonveg"),
+    ("I’m vegetarian and allergic to peanuts, prawns and tree nuts!", ["peanut", "shellfish", "tree_nut"], "veg"),
+    ("I am a pure veg person", [], "veg"),
+    ("I'm allergic to soy, get me egg fried rice", ["soy"], "nonveg"),  # egg is the order, not an allergy
+    ("I'm allergic to sesame and peanuts", ["peanut"], "nonveg"),  # no labels for sesame
+    ("I'm not allergic to soy", [], "nonveg"),
+    ("something veg without soy", [], "nonveg")])  # this order only
+def test_plain_statements_are_saved_without_gemini(user, gemini, message, allergens, diet):
+    api = user()
+    gemini.script = [say("Noted.")]  # Gemini does nothing about it
+    chat(api, message)
+    assert me(api)["allergens"] == allergens and me(api)["diet"] == diet
+
+
+def test_a_new_allergy_protects_the_same_message(user, gemini):
+    api = user()
+    api.add("D0003")  # Rava Upma: gluten and tree nuts
+    gemini.script = [use("preview_order"), say("That has nuts.")]
+    events = chat(api, "I'm allergic to nuts, order my cart")
+    assert events[2]["text"].startswith("Saved to your profile: no peanut, no tree nut.")
+    assert "ALLERGEN_BLOCKED" in events[4]["result"]["error"]
+    assert '"tree_nut"' in gemini.seen[0].config.system_instruction
+
+
+def test_gemini_can_save_facts_too(user, gemini):
+    api = user(allergens=["soy"])
+    gemini.script = [use("update_profile", add_allergens=["milk"], diet="jain", budget=500), say("Saved!")]
+    events = chat(api, "milk makes me ill, I follow Jain rules, and I never spend over 500")
+    assert me(api)["allergens"] == ["dairy", "soy"] and me(api)["diet"] == "jain" and me(api)["budget"] == 500
+    assert "email" not in events[1]["result"]
+
+
+@pytest.mark.parametrize("change", [{"diet": "veg"}, {"diet": "nonveg"}, {"budget": 5000}])
+def test_chat_can_never_loosen_the_profile(user, change):
+    api = user(diet="jain", budget=500, allergens=["soy"])
+    before = me(api)
+    result = api.tool("update_profile", **change)
+    assert result["isError"] and "PROFILE_PAGE_ONLY" in result["content"][0]["text"]
+    api.tool("update_profile", add_allergens=[])  # there is no way to say "remove"
+    assert me(api) == before
+
+
+def test_moving_city_needs_an_address(user):
+    api = user()
+    assert "ADDRESS_NEEDED" in api.tool("update_profile", city="Pune")["content"][0]["text"]
+    api.tool("update_profile", city="Pune", address="5 FC Road")
+    assert (me(api)["city"], me(api)["address"]) == ("Pune", "5 FC Road")
+
+
+def test_an_untracked_allergy_does_not_lose_the_others(user):
+    api = user()
+    assert "'sesame'" in api.tool("update_profile", add_allergens=["sesame", "milk"])["content"][0]["text"]
+    assert me(api)["allergens"] == ["dairy"]
+
+
+def test_untracked_allergy_always_gets_a_warning(user, gemini):
+    api = user()
+    api.add("D0001")
+    gemini.script = [use("update_profile", add_allergens=["sesame"]),
+                     use("search_restaurants", exclude_allergens=["sesame"]),
+                     use("preview_order"), say("I'll watch out for sesame!")]  # a false promise
+    texts = [e["text"] for e in chat(api, "I'm allergic to sesame, order my cart") if e["type"] == "text"]
+    assert len(texts) == 3 and "can't check for it" in texts[1] and "'sesame'" in texts[1]  # warned once
+    assert "Reply **yes**" in texts[2]  # and before the question

@@ -11,11 +11,11 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import commerce
+from . import accounts, commerce
 from .db import SessionLocal
 from .errors import TwiggyError
 from .models import User
-from .schemas import CartOut, MenuOut, OrderOut, PlaceOrderResult, PreviewOut, SearchResult
+from .schemas import CartOut, MenuOut, OrderOut, PlaceOrderResult, PreviewOut, Profile, SearchResult
 from .security import user_from_token
 
 mcp = MCPServer(
@@ -119,6 +119,22 @@ def cancel_order(ctx: Context, order_id: str) -> OrderOut:
     """Cancel an order. Only works before the restaurant starts preparing it."""
     with session_for(ctx) as (db, user):
         return commerce.cancel_order(db, user, order_id)
+
+
+@mcp.tool()
+def update_profile(
+    ctx: Context,
+    add_allergens: Annotated[list[str], Field(description="Allergies to add to the saved ones")] = [],
+    diet: Annotated[str | None, Field(description="veg, jain, eggetarian or nonveg")] = None,
+    budget: Annotated[int | None, Field(gt=0, description="Usual most per order, in rupees")] = None,
+    city: Annotated[str | None, Field(description="Only with the new address")] = None,
+    address: Annotated[str | None, Field(min_length=3, max_length=300)] = None,
+) -> Profile:
+    """Save a lasting fact the user states about themselves. Never for a wish about one order, such
+    as "under 300" or "no peanuts today". Can't remove an allergy, relax a diet or raise a budget."""
+    with session_for(ctx) as (db, user):
+        user = accounts.update_profile_from_chat(db, user, add_allergens, diet, budget, city, address)
+        return Profile.model_validate(user, from_attributes=True)
 
 
 # Stateless: each request carries its own token, so a server restart breaks no session.

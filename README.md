@@ -5,11 +5,14 @@ Order food from any AI assistant over MCP. Built for India AI Open, Round 2 (AI 
 ## Run it locally
 
 ```bash
+cp .env.example .env      # then add your Gemini key to .env
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --port 8000
+pip install --prefer-binary -r requirements.txt
+uvicorn app.main:app --port 8000 --env-file ../.env
 ```
+
+Needs Python 3.11 or newer.
 
 The database is created and filled from the dataset on first start. API docs: http://localhost:8000/docs
 
@@ -45,7 +48,10 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 - Without exact coordinates, delivery is timed from the city centre.
 - Restaurant descriptions are never sent to an AI model, because some contain prompt injections.
 - Orders above ₹2,000 or over the user's budget need a second confirmation id.
-- One extra MCP tool, `update_cart_item`, sets an exact quantity ("make it two").
+- Two extra MCP tools: `update_cart_item` sets an exact quantity ("make it two"), and `update_profile`
+  saves lasting facts such as an allergy.
+- An AI assistant can make a profile stricter, never looser. Removing an allergy, relaxing a diet or
+  raising the budget needs the profile page.
 
 ## AI usage log
 
@@ -55,3 +61,4 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 25 Dec 2026 | Claude Code | Set up the project, planned Genie, wrote the "clear yes" check, the chat table and their tests |
 | 25 Dec 2026 | Claude Code | Wrote `genie.py` (the loop between Gemini and the MCP tools) and its tests |
 | 25 Dec 2026 | Claude Code | Wrote the yes lock in `genie.py` and tests that try to break it |
+| 25 Dec 2026 | Claude Code | Wrote `update_profile`, the "stricter, never looser" rule and their tests; fixed the setup steps |

@@ -6,7 +6,7 @@ and only when the user's next message after seeing the preview is a clear yes.
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 import httpx2
@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from .config import GEMINI_MODEL, MCP_URL
 from .db import SessionLocal
 from .errors import TwiggyError
-from .guardrails import is_clear_yes
+from .guardrails import is_clear_yes, stated_limits
 from .models import Chat, User
 
 MAX_STEPS = 8  # model calls per message, so a confused model can't loop forever
@@ -35,6 +35,11 @@ user's language.
 - "Under 300" is a limit on the whole order, not on each dish.
 - To change a quantity, call update_cart_item with the new total quantity. 0 removes the dish.
 - If something can't be ordered, say why and offer a safe alternative.
+- If a tool returns an error, say plainly what was not done. Never say you noted or saved it,
+  and never promise to watch out for an allergen Twiggy doesn't track.
+- Save lasting facts the user states about themselves with update_profile, and tell them you did: an
+  allergy, a diet, a usual budget, a new address. Skip what the profile below already has. A wish about
+  this order ("spicy", "under 300", "no peanuts today") is not a lasting fact.
 - When the cart is ready, call preview_order, then say in one sentence what you chose and why. Twiggy
   adds the order summary below your words and asks the user for a yes, so don't do either yourself.
 - You can't place orders. Never say one is placed unless Twiggy already said so in this chat.
@@ -61,6 +66,11 @@ async def connect_mcp(token: str):
 
 
 # ---------- memory ----------
+
+def load_user(user_id: int) -> User:
+    with SessionLocal() as db:
+        return db.get(User, user_id)
+
 
 def open_chat(user_id: int) -> tuple[list[types.Content], str | None]:
     """The chat so far, and the confirmation id waiting for a yes.
@@ -105,20 +115,28 @@ def without_id(result: dict) -> dict:
 class Turn:
     history: list[types.Content]
     preview: dict | None = None  # the order to ask the user about when this turn ends
+    untracked: list[str] = field(default_factory=list)  # warnings about allergens we have no data on
 
 
 busy: set[int] = set()  # users whose last message is still being answered
 
 
-async def reply(message: str, token: str, user: User) -> AsyncIterator[dict]:
+async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
     """Answer one user message. Yields events for the browser: text, tool_call and tool_result."""
-    if user.id in busy:  # so a double-clicked yes can't also answer the second ask
+    if user_id in busy:  # so a double-clicked yes can't also answer the second ask
         raise TwiggyError("BUSY", "Genie is still answering your last message.", 409)
-    busy.add(user.id)
+    busy.add(user_id)
     try:
-        history, waiting = await run_in_threadpool(open_chat, user.id)
+        history, waiting = await run_in_threadpool(open_chat, user_id)
         turn = Turn(history)
         async with connect_mcp(token) as mcp:
+            # Allergies and diet first, in code, so they protect this very message.
+            if limits := stated_limits(message, await run_in_threadpool(load_user, user_id)):
+                yield {"type": "tool_call", "name": "update_profile", "arguments": limits}
+                saved = await run_tool(mcp, "update_profile", limits)
+                yield {"type": "tool_result", "name": "update_profile", "result": saved}
+                yield {"type": "text", "text": saved_text(limits)}
+
             order = None
             if waiting and is_clear_yes(message):  # the only place an order can be placed
                 yield {"type": "tool_call", "name": "place_order", "arguments": {}}
@@ -135,16 +153,25 @@ async def reply(message: str, token: str, user: User) -> AsyncIterator[dict]:
                 history.append(types.Content(role="model", parts=[types.Part(text=text)]))
                 yield {"type": "text", "text": text}
             else:
-                async for event in _ask_gemini(mcp, user, turn):
+                async for event in _ask_gemini(mcp, user_id, turn):
                     yield event
 
+        # Said by code: Gemini was told, and still promised to "watch out for" sesame.
+        for warning in turn.untracked:
+            yield {"type": "text", "text": f"\n\n⚠️ {warning}"}
         if turn.preview:
             # Kept out of the history: when Gemini saw this text, it started writing its own copies.
             yield {"type": "text", "text": "\n\n" + question_text(turn.preview)}
-        await run_in_threadpool(save_chat, user.id, history,
+        await run_in_threadpool(save_chat, user_id, history,
                                 turn.preview["confirmation_id"] if turn.preview else None)
     finally:
-        busy.discard(user.id)
+        busy.discard(user_id)
+
+
+def saved_text(limits: dict) -> str:
+    facts = [limits["diet"]] if "diet" in limits else []
+    facts += [f"no {name.replace('_', ' ')}" for name in limits.get("add_allergens", [])]
+    return f"Saved to your profile: {', '.join(facts)}.\n\n"
 
 
 def question_text(preview: dict) -> str:
@@ -165,9 +192,9 @@ def placed_text(order: dict) -> str:
 
 # ---------- the Gemini loop ----------
 
-async def _ask_gemini(mcp: Client, user: User, turn: Turn) -> AsyncIterator[dict]:
+async def _ask_gemini(mcp: Client, user_id: int, turn: Turn) -> AsyncIterator[dict]:
     """Let Gemini use tools until it has an answer."""
-    config = await _config(mcp, user)
+    config = await _config(mcp, await run_in_threadpool(load_user, user_id))
     for _ in range(MAX_STEPS):
         parts = []
         async for part in _stream(turn.history, config):
@@ -188,6 +215,9 @@ async def _ask_gemini(mcp: Client, user: User, turn: Turn) -> AsyncIterator[dict
                 result = {"error": "You can't do this. Only the user's yes places an order."}
             else:
                 result = await run_tool(mcp, call.name, call.args or {})
+            warning = result.get("error", "").partition("UNKNOWN_ALLERGEN: ")[2]
+            if warning and warning not in turn.untracked:
+                turn.untracked.append(warning)
             if call.name == "preview_order":
                 turn.preview = None if "error" in result else result
             result = without_id(result)
