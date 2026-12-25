@@ -1,4 +1,5 @@
 """Genie tested with a scripted Gemini, so no API key is needed. The MCP server is the real one."""
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ from google.genai import types
 
 from app import genie
 from app.db import SessionLocal
+from app.errors import TwiggyError
 from app.main import app
 from app.security import user_from_token
 
@@ -53,14 +55,36 @@ def gemini(monkeypatch):
     return fake
 
 
-def chat(api, message):
+def chat(api, *messages):
+    """Send messages. Several at once means they arrive together, like a double click."""
     token = api.headers["Authorization"].removeprefix("Bearer ")
     with SessionLocal() as db:
         user = user_from_token(db, token)
 
-    async def collect():
+    async def collect(message):
         return [event async for event in genie.reply(message, token, user)]
-    return api.client.portal.call(collect)
+
+    async def send_all():
+        return await asyncio.gather(*map(collect, messages), return_exceptions=True)
+    results = api.client.portal.call(send_all)
+    if len(messages) > 1:
+        return results
+    if isinstance(results[0], Exception):
+        raise results[0]
+    return results[0]
+
+
+def previewed(user, gemini, quantity=1, **profile):
+    """A user who has just been shown a preview and asked for a yes."""
+    api = user(**profile)
+    api.add("D0001", quantity)
+    gemini.script = [use("preview_order"), say("One dosa, a classic.")]
+    api.shown = chat(api, "checkout")[-1]["text"]
+    return api
+
+
+def orders(api):
+    return api.get("/orders").json()
 
 
 def test_search_then_reply(user, gemini):
@@ -128,3 +152,80 @@ def test_a_stuck_model_still_ends_with_a_reply(user, gemini, script, model_calls
     gemini.script = list(script)
     assert "got stuck" in chat(user(), "hello")[-1]["text"]
     assert len(gemini.seen) == model_calls
+
+
+# ---------- the yes lock ----------
+
+def test_yes_in_the_next_message_places_the_order(user, gemini):
+    api = previewed(user, gemini)
+    assert "₹343" in api.shown and api.shown.endswith("Reply **yes** to place this order.")
+    assert orders(api) == []
+    calls = len(gemini.seen)
+    events = chat(api, "Yes, please!")
+    assert len(orders(api)) == 1 and orders(api)[0]["order_id"] in events[-1]["text"]
+    assert len(gemini.seen) == calls  # code placed it, Gemini wasn't involved
+    assert "cnf_" not in json.dumps(events)
+
+
+def test_gemini_never_sees_the_order_question(user, gemini):
+    """It copied the question when it could see it, and a copy could show a wrong total."""
+    api = previewed(user, gemini)
+    gemini.script = [say("Sure.")]
+    chat(api, "how spicy is it?")
+    assert "Reply **yes**" not in gemini.everything_seen()
+
+
+def test_yes_before_the_preview_does_not_count(user, gemini):
+    api = user()
+    api.add("D0001")
+    gemini.script = [use("preview_order"), use("place_order"), say("Here it is.")]
+    chat(api, "yes")
+    assert orders(api) == []
+
+
+@pytest.mark.parametrize("message", ["yes but make it two", "ok", "yes?", "no", "how long will it take?"])
+def test_any_other_message_cancels_the_waiting_yes(user, gemini, message):
+    api = previewed(user, gemini)
+    gemini.script = [say("Would you like a drink too?"), say("Which one?")]
+    chat(api, message)
+    chat(api, "yes")  # answers the drink question, not the old preview
+    assert orders(api) == []
+
+
+@pytest.mark.parametrize("budget, quantity", [(None, 6), (500, 2)])  # ₹2,058 and ₹686
+def test_big_or_over_budget_orders_need_two_messages(user, gemini, budget, quantity):
+    api = previewed(user, gemini, quantity, budget=budget)
+    assert "⚠️" in api.shown
+    events = chat(api, "yes")
+    assert orders(api) == [] and "second yes" in events[2]["text"] and "cnf_" not in json.dumps(events)
+    chat(api, "yes")
+    assert len(orders(api)) == 1
+
+
+def test_double_click_is_not_two_yeses(user, gemini):
+    api = previewed(user, gemini, quantity=6)
+    first, second = chat(api, "yes", "yes")
+    assert isinstance(second, TwiggyError) and second.code == "BUSY"
+    assert "second yes" in first[2]["text"] and orders(api) == []
+
+
+def test_cart_changed_after_the_preview(user, gemini):
+    api = previewed(user, gemini)
+    api.add("D0001")  # for example from the cart panel
+    gemini.script = [use("preview_order"), say("Your cart changed.")]
+    events = chat(api, "yes")
+    assert orders(api) == [] and "CART_CHANGED" in events[1]["result"]["error"]
+    assert "₹686" in events[-1]["text"]  # asks again, with the new total
+    chat(api, "yes")
+    assert orders(api)[0]["total"] == 686
+
+
+@pytest.mark.parametrize("script", [[], [use("preview_order")]])  # Gemini breaks when it runs out
+def test_a_failed_turn_leaves_nothing_to_approve(user, gemini, script):
+    api = previewed(user, gemini)
+    gemini.script = list(script)
+    with pytest.raises(ExceptionGroup):  # the MCP client wraps errors raised while it is open
+        chat(api, "hmm, wait")
+    gemini.script = [say("What would you like?")]
+    chat(api, "yes")  # also shows the user isn't stuck as busy
+    assert orders(api) == []
