@@ -12,7 +12,13 @@ pip install --prefer-binary -r requirements.txt
 uvicorn app.main:app --port 8000 --env-file ../.env
 ```
 
-Needs Python 3.11 or newer.
+Needs Python 3.11 or newer. In a second terminal, start the web page and open http://localhost:5173:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
 The database is created and filled from the dataset on first start. API docs: http://localhost:8000/docs
 
@@ -34,11 +40,11 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 
 | Requirement | Status |
 |---|---|
-| M1 Auth and profile | API done, web screens to do |
-| M2 Commerce API and simulator | Done |
+| M1 Auth and profile | API, sign-up and login done; profile page to do |
+| M2 Commerce API and simulator | Done, not deployed yet |
 | M3 MCP server | Done, not deployed yet |
-| M4 Genie agent | To do |
-| M5 Guardrails in code | Done for the API and MCP |
+| M4 Genie agent | API done (`POST /api/chat`), and web chat done |
+| M5 Guardrails in code | Done for the API, MCP and Genie |
 | M6 Evals | To do |
 
 ## Choices worth knowing
@@ -62,3 +68,5 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 25 Dec 2026 | Claude Code | Wrote `genie.py` (the loop between Gemini and the MCP tools) and its tests |
 | 25 Dec 2026 | Claude Code | Wrote the yes lock in `genie.py` and tests that try to break it |
 | 25 Dec 2026 | Claude Code | Wrote `update_profile`, the "stricter, never looser" rule and their tests; fixed the setup steps |
+| 25 Dec 2026 | Claude Code | Fixed search matching dishes by restaurant name; wrote the streaming chat endpoint and its tests |
+| 25 Dec 2026 | Claude Code | Built the React page (login, sign-up, chat, bag). Colours and layout ideas came from a Google AI Studio restaurant template |
