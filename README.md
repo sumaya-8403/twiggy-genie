@@ -40,7 +40,7 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 
 | Requirement | Status |
 |---|---|
-| M1 Auth and profile | API, sign-up and login done; profile page to do |
+| M1 Auth and profile | Done |
 | M2 Commerce API and simulator | Done, not deployed yet |
 | M3 MCP server | Done, not deployed yet |
 | M4 Genie agent | API done (`POST /api/chat`), and web chat done |
@@ -70,3 +70,4 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 25 Dec 2026 | Claude Code | Wrote `update_profile`, the "stricter, never looser" rule and their tests; fixed the setup steps |
 | 25 Dec 2026 | Claude Code | Fixed search matching dishes by restaurant name; wrote the streaming chat endpoint and its tests |
 | 25 Dec 2026 | Claude Code | Built the React page (login, sign-up, chat, bag). Colours and layout ideas came from a Google AI Studio restaurant template |
+| 25 Dec 2026 | Claude Code | Built the profile page |

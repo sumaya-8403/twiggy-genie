@@ -266,7 +266,8 @@ async def _config(mcp: Client, user: User) -> types.GenerateContentConfig:
                                        parameters_json_schema=t.input_schema)
              for t in (await mcp.list_tools()).tools if t.name not in HIDDEN_TOOLS]
     return types.GenerateContentConfig(
-        system_instruction=f"{PROMPT}\n\nUser: {json.dumps(about)}\nCart now: {json.dumps(cart)}",
+        system_instruction=f"{PROMPT}\n\nRight now, whatever was said earlier in the chat:\n"
+                           f"User profile: {json.dumps(about)}\nCart: {json.dumps(cart)}",
         tools=[types.Tool(function_declarations=tools)],
         # We run the tools ourselves, so the SDK must not.
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))

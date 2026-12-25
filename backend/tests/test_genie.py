@@ -283,6 +283,12 @@ def test_chat_can_never_loosen_the_profile(user, change):
     assert me(api) == before
 
 
+def test_the_profile_page_can_loosen_it(user):
+    api = user(diet="jain", budget=500, allergens=["soy"])
+    api.client.patch("/api/me", json={"diet": "nonveg", "budget": None, "allergens": []}, headers=api.headers)
+    assert (me(api)["diet"], me(api)["budget"], me(api)["allergens"]) == ("nonveg", None, [])
+
+
 def test_moving_city_needs_an_address(user):
     api = user()
     assert "ADDRESS_NEEDED" in api.tool("update_profile", city="Pune")["content"][0]["text"]

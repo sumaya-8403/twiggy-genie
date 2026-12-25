@@ -1,6 +1,6 @@
-// The profile part of a form. Sign-up uses it now, and the profile page will use it too.
+// The profile part of a form. Sign-up and the profile page both use it.
 
-const DIETS = { nonveg: 'I eat everything', eggetarian: 'Eggetarian', veg: 'Vegetarian', jain: 'Jain' }
+const DIETS = { nonveg: 'Everything', eggetarian: 'Eggetarian', veg: 'Vegetarian', jain: 'Jain' }
 const ALLERGENS = ['dairy', 'gluten', 'soy', 'peanut', 'tree_nut', 'egg', 'shellfish']
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 

@@ -46,7 +46,7 @@ def log_in(db: Session, email: str, password: str) -> User:
 
 
 def create_eval_user(db: Session, profile: Profile) -> User:
-    user = _new_user(profile, email=f"eval-{secrets.token_hex(8)}@test.twiggy", name="Eval user",
+    user = _new_user(profile, email=f"eval-{secrets.token_hex(8)}@test.twiggy", name="Guest",
                      address=f"City centre, {clean_city(profile.city)}")
     db.add(user)
     db.commit()

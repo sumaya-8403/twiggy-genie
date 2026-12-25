@@ -3,6 +3,7 @@ import { api, clearToken, getToken } from './api'
 import Cart from './Cart'
 import Chat from './Chat'
 import Login from './Login'
+import Profile from './Profile'
 import { useChat } from './useChat'
 
 export default function App() {
@@ -19,6 +20,7 @@ export default function App() {
 
 function Home({ onLogOut }) {
   const [cart, setCart] = useState({ items: [], total: 0 })
+  const [page, setPage] = useState('chat') // or 'profile'
   const [bagOpen, setBagOpen] = useState(false) // only matters on small screens
 
   async function refreshCart() {
@@ -36,6 +38,7 @@ function Home({ onLogOut }) {
 
   function checkOut() {
     setBagOpen(false)
+    setPage('chat')
     chat.send('Check out my cart')
   }
 
@@ -44,14 +47,20 @@ function Home({ onLogOut }) {
       <header className="top-bar">
         <span className="brand">Twiggy Genie</span>
         <nav>
-          <button className="link" onClick={chat.startAgain} disabled={chat.busy}>New chat</button>
-          <button className="link" onClick={onLogOut}>Log out</button>
+          {page === 'chat' ? (
+            <>
+              <button className="link" onClick={chat.startAgain} disabled={chat.busy}>New chat</button>
+              <button className="link" onClick={() => setPage('profile')}>Profile</button>
+            </>
+          ) : (
+            <button className="link" onClick={() => setPage('chat')}>Back to chat</button>
+          )}
           <button className="btn btn-cream bag-button" aria-expanded={bagOpen} onClick={() => setBagOpen(!bagOpen)}>
             Bag ({count})
           </button>
         </nav>
       </header>
-      <Chat {...chat} />
+      {page === 'chat' ? <Chat {...chat} /> : <Profile onSaved={refreshCart} onLogOut={onLogOut} />}
       <Cart cart={cart} open={bagOpen} busy={chat.busy} onChange={setCart} onCheckOut={checkOut}
             onClose={() => setBagOpen(false)} />
     </div>
