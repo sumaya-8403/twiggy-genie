@@ -95,6 +95,16 @@ class Order(Base):
     placed_at: Mapped[float] = mapped_column(default=time.time)
     restaurant: Mapped[Restaurant] = relationship()
     items: Mapped[list["OrderItem"]] = relationship(order_by="OrderItem.id")
+    review: Mapped["Review | None"] = relationship()
+
+
+class Review(Base):
+    """One per order, so reviewing again replaces the old one."""
+    __tablename__ = "reviews"
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    stars: Mapped[int]
+    comment: Mapped[str]
+    created_at: Mapped[float] = mapped_column(default=time.time)
 
 
 class OrderItem(Base):

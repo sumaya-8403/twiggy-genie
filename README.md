@@ -46,6 +46,8 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | M4 Genie agent | API done (`POST /api/chat`), and web chat done |
 | M5 Guardrails in code | Done for the API, MCP and Genie |
 | M6 Evals | To do |
+| G1 Streaming replies with a tool-call trace | Done |
+| G3 Live order tracking in the chat (SSE) | Done |
 
 ## Choices worth knowing
 
@@ -57,6 +59,11 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 - Food photos show the kind of dish, not the restaurant's own plate, because the dataset has none.
   Photographers and licences are listed in `frontend/public/photo-credits.html`.
 - The delivery address is never sent to Gemini.
+- Genie shows up to 3 dishes to choose from, unless the user picked one or said "you choose". The cards
+  are filled in by code, which checks diet and allergies again.
+- After an order, a message like "make it two" could mean that order or a new one, so Genie asks.
+- A delivered order can be reviewed. `SUPPORT_EMAIL` is the address shown for complaints; leave it out
+  to hide the link.
 - Two extra MCP tools: `update_cart_item` sets an exact quantity ("make it two"), and `update_profile`
   saves lasting facts such as an allergy.
 - An AI assistant can make a profile stricter, never looser. Removing an allergy, relaxing a diet or
@@ -75,3 +82,4 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 25 Dec 2026 | Claude Code | Built the React page (login, sign-up, chat, bag). Colours and layout ideas came from a Google AI Studio restaurant template |
 | 25 Dec 2026 | Claude Code | Built the profile page |
 | 25 Dec 2026 | Claude Code | Added food photos from Wikimedia Commons and the changing backdrop; kept the delivery address away from Gemini |
+| 25 Dec 2026 | Claude Code | Added the 3 option cards, the "current order or a new one?" question, live order status, reviews and the complaints email, with tests |

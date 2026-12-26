@@ -1,6 +1,7 @@
 """Genie tested with a scripted Gemini, so no API key is needed. The MCP server is the real one."""
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
 import httpx2
@@ -11,7 +12,9 @@ from app import genie
 from app.db import SessionLocal
 from app.errors import TwiggyError
 from app.main import app
+from app.models import Order
 from app.security import user_from_token
+from .test_twiggy import DISHES, RESTAURANTS, change
 
 
 class FakeGemini:
@@ -83,6 +86,11 @@ def previewed(user, gemini, quantity=1, **profile):
     gemini.script = [use("preview_order"), say("One dosa, a classic.")]
     api.shown = chat(api, "checkout")[-1]["text"]
     return api
+
+
+def open_in(dish, city):
+    restaurant = RESTAURANTS[dish["restaurant_id"]]
+    return restaurant["city"] == city and restaurant["is_open"]
 
 
 def orders(api):
@@ -166,7 +174,7 @@ def test_yes_in_the_next_message_places_the_order(user, gemini):
     assert orders(api) == []
     calls = len(gemini.seen)
     events = chat(api, "Yes, please!")
-    assert len(orders(api)) == 1 and orders(api)[0]["order_id"] in events[-1]["text"]
+    assert len(orders(api)) == 1 and orders(api)[0]["order_id"] in events[-2]["text"]
     assert len(gemini.seen) == calls  # code placed it, Gemini wasn't involved
     assert "cnf_" not in json.dumps(events)
 
@@ -365,3 +373,67 @@ def test_long_chats_are_trimmed_to_whole_turns(user, gemini):
         chat(api, f"message {number}")
     sent = gemini.seen[-2].contents
     assert sent[0].parts[0].text == "message 2" and sent[-1].parts[0].text == "message 12"
+
+
+# ---------- options, continuity and reviews ----------
+
+def test_three_options_to_choose_from(user, gemini):
+    api = user()
+    gemini.script = [use("search_restaurants"), use("show_options", dish_ids=["D0001", "D0001", "D0002", "D0003"])]
+    options = chat(api, "something for lunch")[-1]
+    assert options["type"] == "options" and [d["id"] for d in options["dishes"]] == ["D0001", "D0002"]
+    assert options["dishes"][0]["restaurant_name"] and options["dishes"][0]["price"] == 343
+    assert api.get("/cart").json()["items"] == []  # nothing is added until the user picks
+
+    gemini.script = [use("add_to_cart", dish_id="D0001"), use("preview_order"), say("Good choice!")]
+    assert chat(api, "I'll take the dosa")[-1]["type"] == "confirm"
+    assert "Which one would you like" in gemini.everything_seen()  # it remembers asking
+
+
+def test_options_never_show_a_blocked_dish(user, gemini):
+    """Even if Gemini reuses a dish from a search made before the allergy was saved."""
+    prawn = next(d for d in DISHES if "shellfish" in d["allergens"] and open_in(d, "Delhi"))
+    safe = next(d for d in DISHES if d["veg_type"] == "veg" and not d["allergens"] and open_in(d, "Delhi"))
+    api = user(city="Delhi", diet="nonveg", allergens=["shellfish"])
+    gemini.script = [use("show_options", dish_ids=[prawn["id"], safe["id"], "D9999"])]
+    assert [d["id"] for d in chat(api, "more options")[-1]["dishes"]] == [safe["id"]]
+    gemini.script = [use("show_options", dish_ids=[prawn["id"]]), say("Nothing else fits.")]
+    assert chat(api, "more options")[-1]["text"] == "Nothing else fits."
+
+
+def test_showing_options_cancels_a_preview(user, gemini):
+    api = user()
+    api.add("D0001")
+    gemini.script = [use("preview_order"), use("show_options", dish_ids=["D0002"]), say("Which one?")]
+    assert chat(api, "hmm")[-1]["type"] == "options"
+    chat(api, "yes")
+    assert orders(api) == []
+
+
+def test_genie_knows_about_the_placed_order(user, gemini):
+    api = previewed(user, gemini)
+    placed = chat(api, "yes")
+    order_id = orders(api)[0]["order_id"]
+    assert placed[-1] == {"type": "order", "order_id": order_id}
+    gemini.script = [say("Is that for your current order or a new one?")]
+    chat(api, "more options")
+    rules = gemini.seen[-1].config.system_instruction
+    assert order_id in rules.partition("Last placed order: ")[2] and "City centre" not in rules
+
+
+def test_live_status_then_review(user, gemini):
+    api = previewed(user, gemini)
+    chat(api, "yes")
+    path = "/orders/" + orders(api)[0]["order_id"]
+    assert api.post(path + "/review", stars=5).status_code == 409  # not delivered yet
+
+    change(Order, path.split("/")[-1], placed_at=time.time() - 100_000)
+    lines = [json.loads(line[6:]) for line in api.get(path + "/live").text.split("\n\n") if line]
+    assert [line.get("order", {}).get("status") for line in lines] == ["DELIVERED", None]
+    assert api.post(path + "/review", stars=6).status_code == 422
+    assert api.post(path + "/review", stars=2, comment="Cold").json()["stars"] == 2
+    assert api.post(path + "/review", stars=4).json()["stars"] == 4  # changed their mind
+
+    stranger = user()
+    assert stranger.get(path + "/live").status_code == 404
+    assert stranger.post(path + "/review", stars=1).status_code == 404

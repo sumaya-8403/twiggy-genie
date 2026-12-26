@@ -26,6 +26,9 @@ CITY_CENTRES = {
     "Pune": (18.5204, 73.8567),
 }
 
+# Where users are told to send complaints. Shown to everyone, so use an address you are happy to share.
+SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "")
+
 # Genie, the chat agent.
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 MCP_URL = os.getenv("MCP_URL", f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp")

@@ -64,6 +64,10 @@ class DishOut(BaseModel):
     blocked_reason: str | None = None
 
 
+class DishOption(DishOut):
+    restaurant_name: str
+
+
 class RestaurantOut(BaseModel):
     id: str
     name: str
@@ -123,6 +127,7 @@ class OrderOut(BaseModel):
     delivery_address: str
     eta_minutes: int
     can_cancel: bool
+    stars: int | None = Field(None, description="The user's review, once they leave one")
 
 
 class PlaceOrderResult(BaseModel):
@@ -140,6 +145,11 @@ class CartAdd(BaseModel):
 
 class CartUpdate(BaseModel):
     quantity: int = Field(ge=0, le=20)
+
+
+class ReviewIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+    comment: str = Field("", max_length=500)
 
 
 class PlaceOrder(BaseModel):

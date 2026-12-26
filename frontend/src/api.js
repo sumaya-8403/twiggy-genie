@@ -4,10 +4,10 @@ export const getToken = () => localStorage.getItem('token')
 export const setToken = (token) => localStorage.setItem('token', token)
 export const clearToken = () => localStorage.removeItem('token')
 
-async function request(path, method, body) {
+async function request(path, method, body, signal) {
   const headers = { 'Content-Type': 'application/json' }
   if (getToken()) headers.Authorization = `Bearer ${getToken()}`
-  const response = await fetch(`/api${path}`, { method, headers, body: body && JSON.stringify(body) })
+  const response = await fetch(`/api${path}`, { method, headers, signal, body: body && JSON.stringify(body) })
   if (!response.ok) throw await readError(response)
   return response
 }
@@ -26,9 +26,9 @@ export async function api(path, method = 'GET', body) {
   return (await request(path, method, body)).json()
 }
 
-// Send a message to Genie. onEvent runs for each event as it arrives.
-export async function streamChat(message, onEvent) {
-  const response = await request('/chat', 'POST', { message })
+// For replies that arrive bit by bit. onEvent runs for each event as it arrives.
+export async function stream(path, method, body, onEvent, signal) {
+  const response = await request(path, method, body, signal)
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let waiting = '' // a network chunk can end in the middle of an event
   let finished = false

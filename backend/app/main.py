@@ -8,14 +8,14 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from starlette.routing import Route
 
-from . import accounts, commerce, genie
+from . import accounts, commerce, genie, live
 from .db import get_db
 from .errors import TwiggyError
 from .mcp_server import MCPEndpoint, mcp
 from .models import User
 from .schemas import (CartAdd, CartOut, CartUpdate, ChatMessage, Login, MenuOut, OrderOut, PlaceOrder,
-                      PlaceOrderResult, PreviewOut, Profile, ProfileUpdate, SearchResult, SignUp,
-                      TokenOut, UserOut)
+                      PlaceOrderResult, PreviewOut, Profile, ProfileUpdate, ReviewIn, SearchResult,
+                      SignUp, TokenOut, UserOut)
 from .security import bearer, create_token, current_user
 from .seed import seed
 from .simulator import run_simulator
@@ -142,16 +142,35 @@ def cancel(order_id: str, user: User = Depends(current_user),
     return commerce.cancel_order(db, user, order_id)
 
 
+@app.post("/api/orders/{order_id}/review")
+def review(order_id: str, data: ReviewIn, user: User = Depends(current_user),
+           db: Session = Depends(get_db)) -> OrderOut:
+    return commerce.review_order(db, user, order_id, data.stars, data.comment)
+
+
+@app.get("/api/orders/{order_id}/live")
+def live_order(order_id: str, user: User = Depends(current_user),
+               db: Session = Depends(get_db)) -> StreamingResponse:
+    """Streams the order each time its status changes, until it is delivered or cancelled."""
+    commerce.track_order(db, user, order_id)  # a wrong id gets a normal 404 before streaming starts
+    db.close()
+    return event_stream(live.follow_order(user.id, order_id))
+
+
+def event_stream(events) -> StreamingResponse:
+    return StreamingResponse(events, media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
 # ---------- Genie ----------
 
 @app.post("/api/chat")
 def chat(data: ChatMessage, user: User = Depends(current_user), db: Session = Depends(get_db),
          credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> StreamingResponse:
-    """Talk to Genie. Streams events: tool_call, tool_result, text, confirm, error, and done."""
+    """Talk to Genie. Streams events: tool_call, tool_result, text, options, confirm,
+    order, error, and done."""
     db.close()  # a reply can take a while, so don't hold a database connection for all of it
-    return StreamingResponse(genie.stream(data.message, credentials.credentials, user.id),
-                             media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return event_stream(genie.stream(data.message, credentials.credentials, user.id))
 
 
 @app.delete("/api/chat")

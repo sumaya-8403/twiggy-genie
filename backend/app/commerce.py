@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from .config import CONFIRMATION_MINUTES, HIGH_VALUE_LIMIT, RIDER_KMPH, ROAD_FACTOR
 from .errors import TwiggyError
 from .guardrails import blocked_reason, check_dish, clean_allergens
-from .models import CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, User
-from .schemas import (CartLine, CartOut, DishOut, MenuOut, OrderOut, PlaceOrderResult, PreviewOut,
+from .models import CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, Review, User
+from .schemas import (CartLine, CartOut, DishOption, DishOut, MenuOut, OrderOut, PlaceOrderResult, PreviewOut,
                       RestaurantMatch, RestaurantOut, SearchResult)
 from .simulator import CANCELLABLE, advance_order
 
@@ -142,6 +142,22 @@ def _check_can_order(user: User, dish: Dish) -> None:
     if dish.restaurant.city != user.city:
         raise TwiggyError("OUT_OF_AREA", f"{dish.restaurant.name} is in {dish.restaurant.city}, "
                                          f"but this user's address is in {user.city}.")
+
+
+def dish_options(db: Session, user: User, dish_ids: list[str]) -> list[DishOption]:
+    """Dishes for the user to choose from. Checked again here, as the profile may have changed since
+    the search that found them. Any that can't be ordered are left out."""
+    options = []
+    for dish_id in dict.fromkeys(dish_ids):  # no repeats, same order
+        dish = db.get(Dish, dish_id, options=[joinedload(Dish.restaurant)])
+        try:
+            if dish:
+                _check_can_order(user, dish)
+                options.append(DishOption(**_dish_out(user, dish).model_dump(),
+                                          restaurant_name=dish.restaurant.name))
+        except TwiggyError:
+            continue
+    return options
 
 
 def view_cart(db: Session, user: User) -> CartOut:
@@ -287,7 +303,8 @@ def _order_out(order: Order) -> OrderOut:
                     items=[CartLine(dish_id=i.dish_id, name=i.name, price=i.price, quantity=i.quantity,
                                     line_total=i.price * i.quantity) for i in order.items],
                     total=order.total, delivery_address=order.address, eta_minutes=order.eta_minutes,
-                    can_cancel=order.status in CANCELLABLE)
+                    can_cancel=order.status in CANCELLABLE,
+                    stars=order.review.stars if order.review else None)
 
 
 def _own_order(db: Session, user: User, order_id: str) -> Order:
@@ -308,6 +325,16 @@ def list_orders(db: Session, user: User) -> list[OrderOut]:
 
 def track_order(db: Session, user: User, order_id: str) -> OrderOut:
     return _order_out(_own_order(db, user, order_id))
+
+
+def review_order(db: Session, user: User, order_id: str, stars: int, comment: str) -> OrderOut:
+    order = _own_order(db, user, order_id)
+    if order.status != "DELIVERED":
+        raise TwiggyError("NOT_DELIVERED", "You can review an order once it is delivered.", 409)
+    db.merge(Review(order_id=order.id, stars=stars, comment=comment.strip()))
+    db.commit()
+    db.refresh(order)
+    return _order_out(order)
 
 
 def cancel_order(db: Session, user: User, order_id: str) -> OrderOut:

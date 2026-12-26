@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import FoodBackdrop from './FoodBackdrop'
 import FoodPhoto from './FoodPhoto'
+import Options from './Options'
+import OrderCard from './OrderCard'
 import { describeStep } from './steps'
 
 const IDEAS = [
@@ -38,7 +40,7 @@ export default function Chat({ messages, busy, send }) {
           const last = index === messages.length - 1
           return message.role === 'user'
             ? <p key={index} className="mine">{message.text}</p>
-            : <Reply key={index} {...message} working={last && busy} canConfirm={last && !busy} send={send} />
+            : <Reply key={index} {...message} working={last && busy} canAnswer={last && !busy} send={send} />
         })}
         <div ref={end} />
       </div>
@@ -53,7 +55,7 @@ export default function Chat({ messages, busy, send }) {
   )
 }
 
-function Reply({ text, steps, error, question, dishes = [], working, canConfirm, send }) {
+function Reply({ text, steps, error, options, orderId, question, dishes = [], working, canAnswer, send }) {
   return (
     <div className="reply">
       {steps.length > 0 && (
@@ -68,11 +70,13 @@ function Reply({ text, steps, error, question, dishes = [], working, canConfirm,
       {text && <p className="words">{withBold(text)}</p>}
       {working && !text && <p className="thinking">Genie is thinking…</p>}
       {error && <p className="problem" role="alert">{error}</p>}
+      {options && <Options {...options} canChoose={canAnswer} send={send} />}
+      {orderId && <OrderCard orderId={orderId} />}
       {question && (
         <div className="ticket">
           <div className="photos">{dishes.map((dish) => <FoodPhoto key={dish} dish={dish} />)}</div>
           <p className="words">{withBold(question)}</p>
-          {canConfirm && <button className="btn" onClick={() => send('yes')}>Yes, place order</button>}
+          {canAnswer && <button className="btn" onClick={() => send('yes')}>Yes, place order</button>}
         </div>
       )}
     </div>
