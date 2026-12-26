@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Contact from './Contact'
 import FoodBackdrop from './FoodBackdrop'
 import FoodPhoto from './FoodPhoto'
 import Options from './Options'
@@ -12,7 +13,7 @@ const IDEAS = [
   'A dessert under ₹150',
 ]
 
-export default function Chat({ messages, busy, send }) {
+export default function Chat({ messages, busy, send, onReport }) {
   const [text, setText] = useState('')
   const end = useRef(null)
 
@@ -54,7 +55,7 @@ export default function Chat({ messages, busy, send }) {
           const last = index === messages.length - 1
           return message.role === 'user'
             ? <p key={index} className="mine">{message.text}</p>
-            : <Reply key={index} {...message} isLatest={last} busy={busy} send={send} />
+            : <Reply key={index} {...message} isLatest={last} busy={busy} send={send} onReport={onReport} />
         })}
         <div ref={end} />
       </div>
@@ -78,7 +79,7 @@ export default function Chat({ messages, busy, send }) {
   )
 }
 
-function Reply({ text, steps, error, options, orderId, question, dishes = [], isLatest, busy, send }) {
+function Reply({ text, steps, error, options, contact, orderId, question, dishes = [], isLatest, busy, send, onReport }) {
   return (
     <div className="reply">
       {steps.length > 0 && (
@@ -94,7 +95,8 @@ function Reply({ text, steps, error, options, orderId, question, dishes = [], is
       {isLatest && busy && !text && <p className="thinking">Genie is thinking…</p>}
       {error && <p className="problem" role="alert">{error}</p>}
       {options && <Options {...options} isLatest={isLatest} busy={busy} send={send} />}
-      {orderId && <OrderCard orderId={orderId} />}
+      {contact && <Contact {...contact} onReport={onReport} />}
+      {orderId && <OrderCard orderId={orderId} onReport={onReport} />}
       {question && (
         <div className="ticket">
           <div className="photos">{dishes.map((dish) => <FoodPhoto key={dish} dish={dish} />)}</div>

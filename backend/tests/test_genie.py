@@ -442,6 +442,20 @@ def test_live_status_then_review(user, gemini):
     assert stranger.post(path + "/review", stars=1).status_code == 404
 
 
+def test_a_complaint_shows_how_to_get_help(user, gemini):
+    api = previewed(user, gemini)
+    chat(api, "yes")
+    gemini.script = [use("show_contact", message="I am so sorry.")]
+    text, card = chat(api, "I want to contact the restaurant")
+    order = orders(api)[0]
+    assert text == {"type": "text", "text": "I am so sorry."}
+    assert (card["type"], card["order_id"]) == ("contact", order["order_id"])
+    assert card["restaurant_name"] == order["restaurant_name"]
+
+    gemini.script = [use("show_contact", message="Sorry!"), say("You have no orders yet.")]
+    assert chat(user(), "I want to complain") == [{"type": "text", "text": "You have no orders yet."}]
+
+
 # ---------- the menu and the backup model ----------
 
 def test_genie_knows_every_food_on_sale(user, gemini):

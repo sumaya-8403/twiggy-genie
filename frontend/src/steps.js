@@ -1,5 +1,7 @@
 // Turns Genie's tool calls into words a person can read.
 
+export const ORDER_STEPS = { PLACED: 'Placed', ACCEPTED: 'Accepted', PREPARING: 'Preparing', OUT_FOR_DELIVERY: 'On the way', DELIVERED: 'Delivered' }
+
 const LABELS = {
   search_restaurants: ['Searching restaurants', 'Searched restaurants'],
   get_menu: ['Reading the menu', 'Read the menu'],

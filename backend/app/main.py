@@ -11,12 +11,13 @@ from sqlalchemy.orm import Session
 from starlette.routing import Route
 
 from . import accounts, commerce, genie, live
+from .config import SUPPORT_EMAIL
 from .db import get_db
 from .errors import TwiggyError
 from .mcp_server import MCPEndpoint, mcp
 from .models import User
-from .schemas import (CartAdd, CartOut, CartUpdate, ChatMessage, Login, MenuOut, OrderOut, PlaceOrder,
-                      PlaceOrderResult, PreviewOut, Profile, ProfileUpdate, ReviewIn, SearchResult,
+from .schemas import (CartAdd, CartOut, CartUpdate, ChatMessage, ConcernIn, ConcernsOut, Login, MenuOut,
+                      OrderOut, PlaceOrder, PlaceOrderResult, PreviewOut, Profile, ProfileUpdate, ReviewIn, SearchResult,
                       SignUp, TokenOut, UserOut)
 from .security import bearer, create_token, current_user
 from .seed import seed
@@ -148,6 +149,18 @@ def cancel(order_id: str, user: User = Depends(current_user),
 def review(order_id: str, data: ReviewIn, user: User = Depends(current_user),
            db: Session = Depends(get_db)) -> OrderOut:
     return commerce.review_order(db, user, order_id, data.stars, data.comment)
+
+
+@app.get("/api/concerns")
+def concerns(user: User = Depends(current_user), db: Session = Depends(get_db)) -> ConcernsOut:
+    return ConcernsOut(support_email=SUPPORT_EMAIL, concerns=commerce.list_concerns(db, user))
+
+
+@app.post("/api/orders/{order_id}/concerns")
+def raise_concern(order_id: str, data: ConcernIn, user: User = Depends(current_user),
+                  db: Session = Depends(get_db)) -> ConcernsOut:
+    commerce.raise_concern(db, user, order_id, data.topic, data.message)
+    return concerns(user, db)
 
 
 @app.get("/api/orders/{order_id}/live")

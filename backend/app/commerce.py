@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from .config import CONFIRMATION_MINUTES, HIGH_VALUE_LIMIT, RIDER_KMPH, ROAD_FACTOR
 from .errors import TwiggyError
 from .guardrails import blocked_reason, check_dish, clean_allergens
-from .models import CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, Review, User
-from .schemas import (CartLine, CartOut, DishOption, DishOut, MenuOut, OrderOut, PlaceOrderResult, PreviewOut,
+from .models import CartItem, Concern, Confirmation, Dish, Order, OrderItem, Restaurant, Review, User
+from .schemas import (CartLine, CartOut, ConcernOut, DishOption, DishOut, MenuOut, OrderOut, PlaceOrderResult, PreviewOut,
                       RestaurantMatch, RestaurantOut, SearchResult)
 from .simulator import CANCELLABLE, advance_order, orders_moving
 
@@ -309,7 +309,7 @@ def _order_out(order: Order) -> OrderOut:
                     items=[CartLine(dish_id=i.dish_id, name=i.name, price=i.price, quantity=i.quantity,
                                     line_total=i.price * i.quantity) for i in order.items],
                     total=order.total, delivery_address=order.address, eta_minutes=order.eta_minutes,
-                    can_cancel=order.status in CANCELLABLE,
+                    can_cancel=order.status in CANCELLABLE, placed_at=order.placed_at,
                     stars=order.review.stars if order.review else None)
 
 
@@ -341,6 +341,19 @@ def review_order(db: Session, user: User, order_id: str, stars: int, comment: st
     db.commit()
     db.refresh(order)
     return _order_out(order)
+
+
+def raise_concern(db: Session, user: User, order_id: str, topic: str, message: str) -> None:
+    order = _own_order(db, user, order_id)
+    db.add(Concern(order_id=order.id, topic=topic, message=message.strip()))
+    db.commit()
+
+
+def list_concerns(db: Session, user: User) -> list[ConcernOut]:
+    concerns = db.scalars(select(Concern).join(Concern.order).where(Order.user_id == user.id)
+                          .order_by(Concern.created_at.desc()).limit(20))
+    return [ConcernOut(order_id=c.order_id, restaurant_name=c.order.restaurant.name, topic=c.topic,
+                       message=c.message, created_at=c.created_at) for c in concerns]
 
 
 def cancel_order(db: Session, user: User, order_id: str) -> OrderOut:

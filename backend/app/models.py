@@ -118,6 +118,17 @@ class OrderItem(Base):
     quantity: Mapped[int]
 
 
+class Concern(Base):
+    """Something that went wrong with an order, reported from the profile page."""
+    __tablename__ = "concerns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), index=True)
+    topic: Mapped[str]
+    message: Mapped[str]
+    created_at: Mapped[float] = mapped_column(default=time.time)
+    order: Mapped[Order] = relationship()
+
+
 class Chat(Base):
     """One Genie conversation per user. Kept in the database so a server restart loses nothing."""
     __tablename__ = "chats"

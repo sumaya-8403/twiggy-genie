@@ -127,6 +127,7 @@ class OrderOut(BaseModel):
     delivery_address: str
     eta_minutes: int
     can_cancel: bool
+    placed_at: float = Field(description="Unix time in seconds")
     stars: int | None = Field(None, description="The user's review, once they leave one")
 
 
@@ -150,6 +151,22 @@ class CartUpdate(BaseModel):
 class ReviewIn(BaseModel):
     stars: int = Field(ge=1, le=5)
     comment: str = Field("", max_length=500)
+
+
+class ConcernIn(BaseModel):
+    topic: Literal["Late", "Cold food", "Wrong item", "Missing item", "Allergy or diet problem", "Something else"]
+    message: str = Field(min_length=1, max_length=1000)
+
+
+class ConcernOut(ConcernIn):
+    order_id: str
+    restaurant_name: str
+    created_at: float
+
+
+class ConcernsOut(BaseModel):
+    support_email: str  # empty if none is set
+    concerns: list[ConcernOut]
 
 
 class PlaceOrder(BaseModel):

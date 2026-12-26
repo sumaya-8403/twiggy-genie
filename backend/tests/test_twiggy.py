@@ -232,6 +232,23 @@ def test_lifecycle_and_cancel(user):
     assert api.get(f"/orders/{second}").json()["status"] == "CANCELLED"
 
 
+# ---------- order history and concerns ----------
+
+def test_concerns_stay_with_their_own_order(user):
+    api, stranger = user(), user()
+    api.add("D0001")
+    order = api.post("/orders", confirmation_id=api.post("/orders/preview").json()["confirmation_id"]).json()["order"]
+    path = f"/orders/{order['order_id']}/concerns"
+    assert api.get("/orders").json()[0]["placed_at"] == pytest.approx(time.time(), abs=30)
+
+    saved = api.post(path, topic="Cold food", message=" It was cold ").json()["concerns"]
+    assert [(c["order_id"], c["topic"], c["message"]) for c in saved] == [(order["order_id"], "Cold food", "It was cold")]
+    assert saved[0]["restaurant_name"] == order["restaurant_name"]
+    assert api.post(path, topic="Refund me", message="x").status_code == 422
+    assert stranger.post(path, topic="Late", message="x").status_code == 404
+    assert stranger.get("/concerns").json()["concerns"] == [] and len(api.get("/concerns").json()["concerns"]) == 1
+
+
 # ---------- the simulator's rest ----------
 
 def test_simulator_rests_until_an_order_is_placed(user):

@@ -6,7 +6,6 @@ from collections.abc import AsyncIterator
 from starlette.concurrency import run_in_threadpool
 
 from . import commerce
-from .config import SUPPORT_EMAIL
 from .db import SessionLocal
 from .models import User
 from .schemas import OrderOut
@@ -30,7 +29,7 @@ async def follow_order(user_id: int, order_id: str) -> AsyncIterator[str]:
         order = await run_in_threadpool(_order_now, user_id, order_id)
         if order.status != status:
             status = order.status
-            yield sse({"type": "order", "order": order.model_dump(), "support_email": SUPPORT_EMAIL})
+            yield sse({"type": "order", "order": order.model_dump()})
         else:
             await asyncio.sleep(CHECK_SECONDS)
     yield sse({"type": "done"})

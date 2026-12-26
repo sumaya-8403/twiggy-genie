@@ -76,8 +76,11 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 - If one Gemini model is busy or breaks off, a second one answers. `GEMINI_MODELS` sets the order.
 - Genie can't empty a bag to switch restaurants until the user has been asked. That is checked in code.
 - After an order, a message like "make it two" could mean that order or a new one, so Genie asks.
-- A delivered order can be reviewed. `SUPPORT_EMAIL` is the address shown for complaints; leave it out
-  to hide the link.
+- A delivered order can be reviewed. The profile has the order history and customer concerns, which are
+  saved with the order. The dataset has no restaurant emails, so the email button writes to `SUPPORT_EMAIL`
+  with the restaurant's name filled in. Leave `SUPPORT_EMAIL` out to hide the button.
+- "I want to complain" or "how do I reach them" shows a card with the same two choices in the chat. There
+  are no phone numbers in the dataset, so Genie says so and never makes one up.
 - Voice uses the browser's own speech tools. Chrome sends the sound to Google to turn it into text. A
   spoken yes goes through the same check in code as a typed one.
 - The order simulator rests when no order is on the way, so the free database can sleep.
@@ -103,3 +106,4 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 26 Dec 2026 | Claude Code | Made one server for the page, API and MCP, wrote the `Dockerfile`, and let the simulator rest |
 | 26 Dec 2026 | Claude Code | Added voice ordering |
 | 26 Dec 2026 | Claude Code | Fixed problems found by chatting on the live site: "chapathi" gave odd results, replies broke off when Gemini was busy, earlier options couldn't be chosen, and Choose could add a dish with a similar name |
+| 26 Dec 2026 | Claude Code | Added order history and customer concerns to the profile, and a contact card in the chat |

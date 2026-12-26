@@ -28,6 +28,8 @@ export function useChat(refreshCart) {
       updateReply((reply) => ({ text: reply.text.slice(0, -event.text.length) }))
     } else if (event.type === 'options') {
       updateReply(() => ({ options: event }))
+    } else if (event.type === 'contact') {
+      updateReply(() => ({ contact: event }))
     } else if (event.type === 'order') {
       updateReply(() => ({ orderId: event.order_id }))
     } else if (event.type === 'confirm') {

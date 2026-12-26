@@ -1,21 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, stream } from './api'
-
-const STEPS = { PLACED: 'Placed', ACCEPTED: 'Accepted', PREPARING: 'Preparing', OUT_FOR_DELIVERY: 'On the way', DELIVERED: 'Delivered' }
+import { ORDER_STEPS as STEPS } from './steps'
 
 // Follows an order live. Once it is delivered, asks for a review.
-export default function OrderCard({ orderId }) {
+export default function OrderCard({ orderId, onReport }) {
   const [order, setOrder] = useState(null)
-  const [supportEmail, setSupportEmail] = useState('')
   const [problem, setProblem] = useState('')
   const card = useRef(null)
 
   useEffect(() => {
     const stop = new AbortController()
-    stream(`/orders/${orderId}/live`, 'GET', undefined, (event) => {
-      setOrder(event.order)
-      setSupportEmail(event.support_email)
-    }, stop.signal).catch((error) => { if (!stop.signal.aborted) setProblem(error.message) })
+    stream(`/orders/${orderId}/live`, 'GET', undefined, (event) => setOrder(event.order), stop.signal).catch((error) => { if (!stop.signal.aborted) setProblem(error.message) })
     return () => stop.abort() // stop listening when the card leaves the page
   }, [orderId])
 
@@ -60,9 +55,7 @@ export default function OrderCard({ orderId }) {
       )}
       {order.stars && <p>You gave this order {order.stars} ★. {order.stars > 2 ? 'Thank you!' : 'Sorry it wasn’t good.'}</p>}
       {problem && <p className="problem" role="alert">{problem}</p>}
-      {supportEmail && (
-        <p>Something wrong? <a href={`mailto:${supportEmail}?subject=${encodeURIComponent(`Problem with order ${order.order_id}`)}`}>Email {supportEmail}</a></p>
-      )}
+      <button className="link" onClick={() => onReport(orderId)}>Something wrong? Tell us</button>
     </div>
   )
 }
