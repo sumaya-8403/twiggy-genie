@@ -5,6 +5,7 @@ and wakes up, orders catch up instead of getting stuck.
 """
 import asyncio
 import logging
+import threading
 import time
 
 from sqlalchemy import select, update
@@ -34,16 +35,27 @@ def advance_order(db: Session, order: Order) -> None:
         db.refresh(order)
 
 
+# Set while orders may be on the way. When none are, we leave the database alone, because a free
+# Neon database only sleeps, and saves its monthly hours, if nothing asks it anything.
+orders_moving = threading.Event()
+orders_moving.set()  # after a restart, check once for orders that were already on the way
+
+
 def advance_all() -> None:
+    orders_moving.clear()  # before looking, so an order placed meanwhile sets it again
     with SessionLocal() as db:
         for order in db.scalars(select(Order).where(Order.status.in_(LIFECYCLE[:-1]))).all():
             advance_order(db, order)
+            if order.status in LIFECYCLE[:-1]:
+                orders_moving.set()
 
 
 async def run_simulator() -> None:
     while True:
-        try:
-            await asyncio.to_thread(advance_all)
-        except Exception:
-            logging.exception("Simulator step failed; trying again")
+        if orders_moving.is_set():
+            try:
+                await asyncio.to_thread(advance_all)
+            except Exception:
+                logging.exception("Simulator step failed; trying again")
+                orders_moving.set()
         await asyncio.sleep(5)

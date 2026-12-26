@@ -18,7 +18,7 @@ from .guardrails import blocked_reason, check_dish, clean_allergens
 from .models import CartItem, Confirmation, Dish, Order, OrderItem, Restaurant, Review, User
 from .schemas import (CartLine, CartOut, DishOption, DishOut, MenuOut, OrderOut, PlaceOrderResult, PreviewOut,
                       RestaurantMatch, RestaurantOut, SearchResult)
-from .simulator import CANCELLABLE, advance_order
+from .simulator import CANCELLABLE, advance_order, orders_moving
 
 MAX_QUANTITY = 20
 
@@ -293,6 +293,7 @@ def place_order(db: Session, user: User, confirmation_id: str) -> PlaceOrderResu
     db.add(order)
     db.execute(delete(CartItem).where(CartItem.user_id == user.id))
     db.commit()  # the spent id, the order and the empty cart are saved together, or not at all
+    orders_moving.set()  # wake the simulator
     return PlaceOrderResult(placed=True, order=_order_out(order))
 
 

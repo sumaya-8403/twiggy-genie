@@ -1,0 +1,12 @@
+# Only the code goes into the image: no secrets, local databases or downloads.
+*
+!backend/app
+!backend/data
+!backend/requirements.txt
+!frontend/src
+!frontend/public
+!frontend/index.html
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/vite.config.js
+**/__pycache__

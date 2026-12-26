@@ -1,10 +1,12 @@
-"""The web server: REST API at /api, MCP at /mcp."""
+"""The web server: REST API at /api, MCP at /mcp, and the web page once it is built."""
 import asyncio
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from starlette.routing import Route
 
@@ -39,7 +41,7 @@ def show_error(request: Request, error: TwiggyError):
     return JSONResponse({"code": error.code, "message": error.message}, status_code=error.status)
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])  # HEAD is what uptime checkers send
 def health():
     return {"ok": True}
 
@@ -178,3 +180,11 @@ def new_chat(user: User = Depends(current_user)) -> dict:
     """Start again. This also cancels an order waiting for a yes."""
     genie.forget_chat(user.id)
     return {"ok": True}
+
+
+# ---------- the web page ----------
+
+# Added last, so it only gets addresses nothing above has answered. While developing, Vite serves it.
+PAGE = Path(__file__).parents[2] / "frontend" / "dist"
+if PAGE.exists():
+    app.mount("/", StaticFiles(directory=PAGE, html=True))

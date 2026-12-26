@@ -4,10 +4,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from sqlalchemy import update
 
 from app.db import SessionLocal
 from app.guardrails import is_clear_yes
 from app.models import Confirmation, Order
+from app.simulator import advance_all, orders_moving
 
 DATA = Path(__file__).parent.parent / "data"
 RESTAURANTS = {r["id"]: r for r in json.loads((DATA / "restaurants.json").read_text())}
@@ -228,3 +230,20 @@ def test_lifecycle_and_cancel(user):
     assert api.post(f"/orders/{second}/cancel").json()["status"] == "CANCELLED"
     change(Order, second, placed_at=time.time() - 200)
     assert api.get(f"/orders/{second}").json()["status"] == "CANCELLED"
+
+
+# ---------- the simulator's rest ----------
+
+def test_simulator_rests_until_an_order_is_placed(user):
+    with SessionLocal() as db:  # finish what other tests ordered
+        db.execute(update(Order).values(placed_at=0))
+        db.commit()
+    advance_all()
+    assert not orders_moving.is_set()
+
+    api = user()
+    api.add("D0001")
+    api.post("/orders", confirmation_id=api.post("/orders/preview").json()["confirmation_id"])
+    assert orders_moving.is_set()
+    advance_all()
+    assert orders_moving.is_set()  # still on the way
