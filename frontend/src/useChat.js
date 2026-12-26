@@ -24,6 +24,8 @@ export function useChat(refreshCart) {
       refreshCart()
     } else if (event.type === 'error') {
       updateReply(() => ({ error: event.message }))
+    } else if (event.type === 'undo') { // a model broke off halfway, and another one starts over
+      updateReply((reply) => ({ text: reply.text.slice(0, -event.text.length) }))
     } else if (event.type === 'options') {
       updateReply(() => ({ options: event }))
     } else if (event.type === 'order') {
@@ -35,12 +37,13 @@ export function useChat(refreshCart) {
     }
   }
 
-  async function send(text) {
+  // dishId is set when the user taps Choose, so exactly that dish is added.
+  async function send(text, dishId) {
     if (busy) return
     setBusy(true)
     setMessages((list) => [...list, { role: 'user', text }, { role: 'genie', text: '', steps: [] }])
     try {
-      await stream('/chat', 'POST', { message: text }, handleEvent)
+      await stream('/chat', 'POST', { message: text, dish_id: dishId }, handleEvent)
     } catch (error) {
       handleEvent({ type: 'error', message: error.message })
     }

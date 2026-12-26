@@ -72,6 +72,9 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 - The delivery address is never sent to Gemini.
 - Genie shows up to 3 dishes to choose from, unless the user picked one or said "you choose". The cards
   are filled in by code, which checks diet and allergies again.
+- Genie is told the names of the 46 foods on sale, so it doesn't search for things Twiggy doesn't have.
+- If one Gemini model is busy or breaks off, a second one answers. `GEMINI_MODELS` sets the order.
+- Genie can't empty a bag to switch restaurants until the user has been asked. That is checked in code.
 - After an order, a message like "make it two" could mean that order or a new one, so Genie asks.
 - A delivered order can be reviewed. `SUPPORT_EMAIL` is the address shown for complaints; leave it out
   to hide the link.
@@ -99,3 +102,4 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 25 Dec 2026 | Claude Code | Added the 3 option cards, the "current order or a new one?" question, live order status, reviews and the complaints email, with tests |
 | 26 Dec 2026 | Claude Code | Made one server for the page, API and MCP, wrote the `Dockerfile`, and let the simulator rest |
 | 26 Dec 2026 | Claude Code | Added voice ordering |
+| 26 Dec 2026 | Claude Code | Fixed problems found by chatting on the live site: "chapathi" gave odd results, replies broke off when Gemini was busy, earlier options couldn't be chosen, and Choose could add a dish with a similar name |

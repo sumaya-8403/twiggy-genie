@@ -19,7 +19,7 @@ from sqlalchemy import delete
 from starlette.concurrency import run_in_threadpool
 
 from . import commerce
-from .config import GEMINI_MODEL, MCP_URL, SUPPORT_EMAIL
+from .config import GEMINI_MODELS, MCP_URL, SUPPORT_EMAIL
 from .db import SessionLocal
 from .errors import TwiggyError
 from .guardrails import is_clear_yes, stated_limits
@@ -39,8 +39,13 @@ user's language.
 - Only mention dishes, prices and times that a tool returned. Never invent them.
 - If a request gives you nothing to search for ("something nice"), or points at something that is not
   in the chat or cart ("make it two"), ask one short question and call no tools.
-- When the user describes what they want, search, then call show_options with the 3 best matches: three
-  different dishes if you can. Add nothing to the cart yet. Fewer than 3 is fine if fewer fit.
+- Twiggy only sells the foods listed at the end. If the user wants another one ("chapathi"), don't search
+  for it. Straight away, search for the closest food on the list and show it with show_options, and say
+  in its message that Twiggy doesn't have theirs.
+- When the user describes what they want, search, then call show_options with the 3 best matches. Show
+  three different foods, unless the user asked for one food. Add nothing to the cart yet. Fewer than 3
+  is fine if fewer fit.
+- Search once if you can. If you need several searches, ask for them all at the same time.
 - Add a dish and preview it straight away only when the user picked it, or told you to choose.
 - "More options" means: same wishes as before (spice, price, time, cuisine), 3 dishes you have not shown
   yet. Search again with limit 20 if you need to. If there are no more, say so.
@@ -70,7 +75,9 @@ SHOW_OPTIONS = types.FunctionDeclaration(
     name="show_options",
     description="Show the user up to 3 dishes from your search results as cards to choose from. "
                 "Twiggy adds the photos, prices and the question, so don't list the dishes yourself.",
-    parameters_json_schema={"type": "object", "required": ["dish_ids"], "properties": {
+    parameters_json_schema={"type": "object", "required": ["message", "dish_ids"], "properties": {
+        "message": {"type": "string", "description": "One short sentence shown above the cards. If Twiggy "
+                                                     "doesn't sell what the user asked for, say so here"},
         "dish_ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 3}}})
 WHICH_ONE = "Which one would you like? You can also ask for more options."
 
@@ -79,9 +86,9 @@ WHICH_ONE = "Which one would you like? You can also ask for more options."
 
 @lru_cache
 def gemini_client() -> genai.Client:
-    """Reads GEMINI_API_KEY from the environment. Gives up quickly, so the user isn't left waiting."""
+    """Reads GEMINI_API_KEY from the environment. Gives up quickly, because there is a second model."""
     return genai.Client(http_options=types.HttpOptions(
-        timeout=20_000, retry_options=types.HttpRetryOptions(attempts=2)))
+        timeout=20_000, retry_options=types.HttpRetryOptions(attempts=1)))
 
 
 def http_client(token: str) -> httpx2.AsyncClient:
@@ -101,6 +108,12 @@ async def connect_mcp(token: str):
 def load_user(user_id: int) -> User:
     with SessionLocal() as db:
         return db.get(User, user_id)
+
+
+@lru_cache
+def foods_on_sale() -> str:
+    with SessionLocal() as db:
+        return ", ".join(commerce.food_names(db))
 
 
 def find_options(user_id: int, dish_ids: list[str]) -> list[dict]:
@@ -171,20 +184,28 @@ class Turn:
     history: list[types.Content]
     preview: dict | None = None  # the order to ask the user about when this turn ends
     untracked: list[str] = field(default_factory=list)  # warnings about allergens we have no data on
+    may_replace: bool = False  # the user was asked about emptying a cart from another restaurant
+
+
+def asked_to_replace(history: list[types.Content]) -> bool:
+    """True if the last turn ran into a cart from another restaurant, so this message is the answer."""
+    starts = [i for i, c in enumerate(history) if c.role == "user" and c.parts[0].text]
+    return bool(starts) and any("DIFFERENT_RESTAURANT" in c.model_dump_json() for c in history[starts[-1]:])
 
 
 busy: set[int] = set()  # users whose last message is still being answered
 
 
-async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
-    """Answer one user message. Yields events for the browser: tool_call, tool_result, text, options
-    (dishes to choose from), order (one was placed), and confirm (the question a yes will answer)."""
+async def reply(message: str, token: str, user_id: int, dish_id: str | None = None) -> AsyncIterator[dict]:
+    """Answer one user message. Yields events for the browser: tool_call, tool_result, text, undo (take
+    back text), options (dishes to choose from), order (one was placed), and confirm (the question a yes
+    will answer)."""
     if user_id in busy:  # so a double-clicked yes can't also answer the second ask
         raise TwiggyError("BUSY", "Genie is still answering your last message.", 409)
     busy.add(user_id)
     try:
         history, waiting = await run_in_threadpool(open_chat, user_id)
-        turn = Turn(history)
+        turn = Turn(history, may_replace=asked_to_replace(history))
         async with connect_mcp(token) as mcp:
             # Allergies and diet first, in code, so they protect this very message.
             if limits := stated_limits(message, await run_in_threadpool(load_user, user_id)):
@@ -206,9 +227,23 @@ async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
                         order = {"placed": False, "ask_again": preview}
                 if "error" in order:
                     message += f"\n(Twiggy did not place the order: {order['error']})"
+            if dish_id:  # they tapped Choose, so the exact dish is known and Gemini needn't guess it
+                message += f"\n(They tapped Choose on dish {dish_id}.)"
+                for name, arguments in (("add_to_cart", {"dish_id": dish_id}), ("preview_order", {})):
+                    yield {"type": "tool_call", "name": name, "arguments": arguments}
+                    result = await run_tool(mcp, name, arguments)
+                    yield {"type": "tool_result", "name": name, "result": without_private(result)}
+                    if "error" in result:
+                        message += f"\n(Twiggy did not do it: {result['error']})"
+                        break
+                    turn.preview = result if name == "preview_order" else None
             history.append(types.Content(role="user", parts=[types.Part(text=message)]))
 
-            if order and "error" not in order:  # no need for Gemini here
+            if turn.preview:
+                text = "Good choice! Please check your order."
+                history.append(types.Content(role="model", parts=[types.Part(text=text)]))
+                yield {"type": "text", "text": text}
+            elif order and "error" not in order:  # no need for Gemini here
                 turn.preview = order["ask_again"]  # empty once the order is placed
                 text = (placed_text(order["order"]) if order["placed"]
                         else f"Not placed yet: {why}.")
@@ -262,10 +297,8 @@ async def _ask_gemini(mcp: Client, user_id: int, turn: Turn) -> AsyncIterator[di
     config = await _config(mcp, await run_in_threadpool(load_user, user_id))
     for _ in range(MAX_STEPS):
         parts = []
-        async for part in _stream(turn.history, config):
-            parts.append(part)
-            if part.text and not part.thought:
-                yield {"type": "text", "text": part.text}
+        async for event in _think(turn.history, config, parts):
+            yield event
         if not parts:
             break
         turn.history.append(types.Content(role="model", parts=parts))
@@ -280,11 +313,16 @@ async def _ask_gemini(mcp: Client, user_id: int, turn: Turn) -> AsyncIterator[di
                 result = {"shown": [f"{o['name']} from {o['restaurant_name']}" for o in options]}
                 if not options:
                     result = {"error": "None of these can be ordered. Use ids from a new search."}
+                elif not said_in(parts):
+                    yield {"type": "text", "text": (call.args or {}).get("message", "")}
                 results.append(answer(call, result))
                 continue
             yield {"type": "tool_call", "name": call.name, "arguments": without_private(call.args or {})}
             if call.name in HIDDEN_TOOLS:
                 result = {"error": "You can't do this. Only the user's yes places an order."}
+            elif (call.args or {}).get("replace_cart") and not turn.may_replace:
+                result = {"error": "DIFFERENT_RESTAURANT: Not done. Ask the user first if you may empty "
+                                   "their cart, and wait for their answer."}
             else:
                 result = await run_tool(mcp, call.name, call.args or {})
             warning = result.get("error", "").partition("UNKNOWN_ALLERGEN: ")[2]
@@ -318,6 +356,7 @@ async def _config(mcp: Client, user: User) -> types.GenerateContentConfig:
     order, and the tools."""
     cart = await run_tool(mcp, "view_cart", {})
     order = await run_in_threadpool(latest_order, user.id)
+    foods = await run_in_threadpool(foods_on_sale)
     about = {"diet": user.diet, "allergens": user.allergens, "budget": user.budget, "city": user.city}
     tools = [types.FunctionDeclaration(name=t.name, description=t.description,
                                        parameters_json_schema=t.input_schema)
@@ -325,34 +364,54 @@ async def _config(mcp: Client, user: User) -> types.GenerateContentConfig:
     return types.GenerateContentConfig(
         system_instruction=f"{PROMPT}\n\nRight now, whatever was said earlier in the chat:\n"
                            f"User profile: {json.dumps(about)}\nCart: {json.dumps(cart)}\n"
-                           f"Last placed order: {json.dumps(order) if order else 'none'}",
+                           f"Last placed order: {json.dumps(order) if order else 'none'}\n"
+                           f"Foods Twiggy sells: {foods}",
         tools=[types.Tool(function_declarations=[*tools, SHOW_OPTIONS])],
         # We run the tools ourselves, so the SDK must not.
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True))
 
 
-async def _stream(history: list, config: types.GenerateContentConfig) -> AsyncIterator[types.Part]:
-    """Gemini's reply, part by part, as it is written."""
-    try:
-        chunks = await gemini_client().aio.models.generate_content_stream(
-            model=GEMINI_MODEL, contents=history, config=config)
-        async for chunk in chunks:
-            if chunk.candidates and chunk.candidates[0].content:
-                for part in chunk.candidates[0].content.parts or []:
-                    yield part
-    except (errors.APIError, httpx2.HTTPError) as error:  # overloaded, over quota or too slow
-        logging.warning("Gemini failed: %s", error)
-        # Safe to promise: Gemini is never involved in placing an order.
-        raise TwiggyError("GENIE_BUSY", "Genie is very busy right now. Nothing was ordered. "
-                                        "Please try again in a minute.", 503)
+async def _think(history: list, config: types.GenerateContentConfig,
+                 parts: list[types.Part]) -> AsyncIterator[dict]:
+    """One Gemini reply, collected in parts and streamed as it is written. If a model is busy or breaks
+    off halfway, take back what it said and ask the next model."""
+    for model in GEMINI_MODELS:
+        parts.clear()
+        try:
+            async for part in _stream(model, history, config):
+                parts.append(part)
+                if said := said_in([part]):
+                    yield {"type": "text", "text": said}
+            return
+        except (errors.APIError, httpx2.HTTPError) as error:  # overloaded, over quota or too slow
+            logging.warning("%s failed: %s", model, error)
+            if said := said_in(parts):
+                yield {"type": "undo", "text": said}
+    # Safe to promise: Gemini is never involved in placing an order.
+    raise TwiggyError("GENIE_BUSY", "Genie is very busy right now. Nothing was ordered. "
+                                    "Please try again in a minute.", 503)
+
+
+def said_in(parts: list[types.Part]) -> str:
+    return "".join(part.text for part in parts if part.text and not part.thought)
+
+
+async def _stream(model: str, history: list,
+                  config: types.GenerateContentConfig) -> AsyncIterator[types.Part]:
+    chunks = await gemini_client().aio.models.generate_content_stream(
+        model=model, contents=history, config=config)
+    async for chunk in chunks:
+        if chunk.candidates and chunk.candidates[0].content:
+            for part in chunk.candidates[0].content.parts or []:
+                yield part
 
 
 # ---------- streaming to the browser ----------
 
-async def stream(message: str, token: str, user_id: int) -> AsyncIterator[str]:
+async def stream(message: str, token: str, user_id: int, dish_id: str | None = None) -> AsyncIterator[str]:
     """The reply as server-sent events. Problems become an event too, so the chat never just stops."""
     try:
-        async for event in reply(message, token, user_id):
+        async for event in reply(message, token, user_id, dish_id):
             yield sse(event)
     except Exception as error:
         yield sse({"type": "error", "message": _friendly(error)})

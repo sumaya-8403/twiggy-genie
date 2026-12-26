@@ -25,13 +25,15 @@ class FakeGemini:
         self.aio = SimpleNamespace(models=self)
 
     async def generate_content_stream(self, model, contents, config):
-        self.seen.append(SimpleNamespace(contents=list(contents), config=config))
+        self.seen.append(SimpleNamespace(model=model, contents=list(contents), config=config))
         parts = self.script.pop(0)
         if isinstance(parts, Exception):
             raise parts
 
         async def chunks():
             for part in parts:  # one part per chunk, like a real stream
+                if isinstance(part, Exception):
+                    raise part
                 yield types.GenerateContentResponse(
                     candidates=[types.Candidate(content=types.Content(role="model", parts=[part]))])
         return chunks()
@@ -60,14 +62,14 @@ def gemini(monkeypatch):
     return fake
 
 
-def chat(api, *messages):
+def chat(api, *messages, dish_id=None):
     """Send messages. Several at once means they arrive together, like a double click."""
     token = api.headers["Authorization"].removeprefix("Bearer ")
     with SessionLocal() as db:
         user_id = user_from_token(db, token).id
 
     async def collect(message):
-        return [event async for event in genie.reply(message, token, user_id)]
+        return [event async for event in genie.reply(message, token, user_id, dish_id)]
 
     async def send_all():
         return await asyncio.gather(*map(collect, messages), return_exceptions=True)
@@ -351,10 +353,11 @@ def test_chat_needs_a_login_and_a_message(server, user):
     (ValueError("secret detail"), "went wrong")])
 def test_problems_become_a_friendly_message(user, gemini, problem, words):
     api = user()
-    gemini.script = [problem, say("Back again!")]
+    gemini.script = [problem, problem]  # the backup model fails too
     error, done = post(api, "hello")
     assert error["type"] == "error" and words in error["message"] and "secret" not in error["message"]
     assert done == {"type": "done"}
+    gemini.script = [say("Back again!")]
     assert post(api, "hello")[0]["text"] == "Back again!"  # not stuck as busy
 
 
@@ -437,3 +440,72 @@ def test_live_status_then_review(user, gemini):
     stranger = user()
     assert stranger.get(path + "/live").status_code == 404
     assert stranger.post(path + "/review", stars=1).status_code == 404
+
+
+# ---------- the menu and the backup model ----------
+
+def test_genie_knows_every_food_on_sale(user, gemini):
+    gemini.script = [say("Hi!")]
+    chat(user(), "hello")
+    foods = gemini.seen[0].config.system_instruction.partition("Foods Twiggy sells: ")[2].split(", ")
+    assert len(foods) == 46 and "Masala Dosa" in foods
+
+
+def test_options_come_with_a_sentence(user, gemini):
+    gemini.script = [use("show_options", message="No chapathi, sorry. Try these?", dish_ids=["D0001"])]
+    events = chat(user(), "chapathi")
+    assert events[0] == {"type": "text", "text": "No chapathi, sorry. Try these?"}
+    assert events[1]["type"] == "options"
+
+
+def test_a_second_model_takes_over(user, gemini):
+    busy = errors.APIError(429, {"error": {"message": "quota"}})
+    gemini.script = [busy, say("Hello!")]
+    assert chat(user(), "hi") == [{"type": "text", "text": "Hello!"}]
+    assert gemini.seen[0].model != gemini.seen[1].model
+
+    api = user()
+    gemini.script = [say("I could") + [busy], say("Hi again!")]  # breaks off halfway
+    events = chat(api, "hi")
+    assert events[1:] == [{"type": "undo", "text": "I could"}, {"type": "text", "text": "Hi again!"}]
+    gemini.script = [say("Sure.")]
+    chat(api, "ok")
+    assert "I could" not in gemini.everything_seen()  # the half reply isn't remembered
+
+
+# ---------- tapping Choose ----------
+
+def test_choose_adds_exactly_that_dish_without_gemini(user, gemini):
+    api = user()
+    events = chat(api, "I'll take the Rava Upma", dish_id="D0004")  # D0003 has the same name
+    assert events[-1]["type"] == "confirm" and gemini.seen == []
+    assert [i["dish_id"] for i in api.get("/cart").json()["items"]] == ["D0004"]
+    assert orders(api) == []  # choosing is not a yes
+    chat(api, "yes")
+    assert len(orders(api)) == 1
+
+
+def test_choose_still_follows_every_rule(user, gemini):
+    api = user(diet="veg")
+    gemini.script = [say("That one isn't vegetarian.")]
+    events = chat(api, "I'll take the Chettinad Chicken", dish_id="D0002")
+    assert "DIET_BLOCKED" in events[1]["result"]["error"] and events[-1]["type"] == "text"
+    assert "DIET_BLOCKED" in gemini.everything_seen()  # Gemini is told, so it can explain
+    assert api.get("/cart").json()["items"] == []
+
+
+def test_genie_must_ask_before_emptying_the_bag(user, gemini):
+    api = user()
+    api.add("D0001")
+    other = next(d["id"] for d in DISHES if d["restaurant_id"] != "R001" and open_in(d, "Bengaluru"))
+    swap = use("add_to_cart", dish_id=other, replace_cart=True)
+    gemini.script = [swap, say("Shall I empty your bag first?")]
+    chat(api, "I'll take this one", dish_id=other)
+    assert [i["dish_id"] for i in api.get("/cart").json()["items"]] == ["D0001"]  # still there
+    gemini.script = [swap, say("Done.")]
+    chat(api, "yes")
+    assert [i["dish_id"] for i in api.get("/cart").json()["items"]] == [other]
+    api.add("D0001", replace_cart=True)
+    gemini.script = [swap, say("Shall I?")]
+    chat(api, "hmm")  # that yes was for the last swap only
+    assert [i["dish_id"] for i in api.get("/cart").json()["items"]] == ["D0001"]

@@ -169,10 +169,10 @@ def event_stream(events) -> StreamingResponse:
 @app.post("/api/chat")
 def chat(data: ChatMessage, user: User = Depends(current_user), db: Session = Depends(get_db),
          credentials: HTTPAuthorizationCredentials = Depends(bearer)) -> StreamingResponse:
-    """Talk to Genie. Streams events: tool_call, tool_result, text, options, confirm,
-    order, error, and done."""
+    """Talk to Genie. Streams events: tool_call, tool_result, text, undo, options,
+    confirm, order, error, and done."""
     db.close()  # a reply can take a while, so don't hold a database connection for all of it
-    return event_stream(genie.stream(data.message, credentials.credentials, user.id))
+    return event_stream(genie.stream(data.message, credentials.credentials, user.id, data.dish_id))
 
 
 @app.delete("/api/chat")

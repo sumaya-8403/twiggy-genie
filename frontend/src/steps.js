@@ -36,7 +36,7 @@ export function describeResult({ name, result }) {
   if (result.error) {
     // "Error executing tool add_to_cart: DIET_BLOCKED: Fish Fry does not fit…" → the last part,
     // without the advice meant for AI assistants.
-    const words = result.error.replace(/^.*?[A-Z_]{4,}: /, '').replace(/ Call preview_order.*/, '')
+    const words = result.error.replace(/^.*?[A-Z_]{4,}: /, '').replace(/ (Call preview_order|Ask the user).*/, '')
     return { done: true, failed: true, outcome: words }
   }
   if (name === 'search_restaurants') {

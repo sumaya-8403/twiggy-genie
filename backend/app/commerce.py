@@ -107,6 +107,11 @@ def search(db: Session, user: User, query: str = "", cuisine: str | None = None,
     return SearchResult(restaurants=matches[:limit], blocked_matches=sorted(blocked)[:5])
 
 
+def food_names(db: Session) -> list[str]:
+    """Every food Twiggy sells, without sizes: 'Masala Dosa (Large)' counts as 'Masala Dosa'."""
+    return sorted({name.split(" (")[0] for name in db.scalars(select(Dish.name).distinct())})
+
+
 def get_menu(db: Session, user: User, restaurant_id: str) -> MenuOut:
     restaurant = db.get(Restaurant, restaurant_id, options=[selectinload(Restaurant.dishes)])
     if restaurant is None:

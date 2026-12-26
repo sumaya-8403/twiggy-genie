@@ -30,5 +30,6 @@ CITY_CENTRES = {
 SUPPORT_EMAIL = os.getenv("SUPPORT_EMAIL", "")
 
 # Genie, the chat agent.
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Tried in order. Each model has its own limit, so the second takes over when the first is busy.
+GEMINI_MODELS = os.getenv("GEMINI_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite").split(",")
 MCP_URL = os.getenv("MCP_URL", f"http://127.0.0.1:{os.getenv('PORT', '8000')}/mcp")

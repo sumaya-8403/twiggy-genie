@@ -158,3 +158,4 @@ class PlaceOrder(BaseModel):
 
 class ChatMessage(BaseModel):
     message: str = Field(min_length=1, max_length=1000)
+    dish_id: str | None = Field(None, max_length=20, description="Set when the user taps Choose on a dish")
