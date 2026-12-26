@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, setToken } from './api'
+import FoodBackdrop from './FoodBackdrop'
 import ProfileFields, { readProfile } from './ProfileFields'
 
 const GUEST = { diet: 'veg', allergens: ['peanut'], city: 'Bengaluru', budget: 500 }
@@ -31,9 +32,11 @@ export default function Login({ onLogin }) {
   return (
     <div className="login">
       <section className="hero">
+        <FoodBackdrop />
         <span className="brand">Twiggy Genie</span>
         <h1>Say what you're craving. Genie does the rest.</h1>
         <p>It knows your diet, your allergies and your budget, and never orders without your yes.</p>
+        <a className="credits" href="/photo-credits.html">Photo credits</a>
       </section>
 
       <form className="card" onSubmit={submit}>

@@ -41,7 +41,8 @@ def session_for(ctx: Context):
 @mcp.tool()
 def search_restaurants(
     ctx: Context,
-    query: Annotated[str, Field(description="Words from a dish, cuisine or restaurant name")] = "",
+    query: Annotated[str, Field(description="A dish, cuisine or restaurant name. Not a taste: "
+                                             "for spicy or mild, use min_spice or max_spice")] = "",
     cuisine: Annotated[str | None, Field(description="South Indian, North Indian, Chinese, Biryani, "
                                                      "Street Food, Healthy, Desserts or Seafood")] = None,
     veg_only: bool = False,

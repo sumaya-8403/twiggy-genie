@@ -54,6 +54,9 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 - Without exact coordinates, delivery is timed from the city centre.
 - Restaurant descriptions are never sent to an AI model, because some contain prompt injections.
 - Orders above ₹2,000 or over the user's budget need a second confirmation id.
+- Food photos show the kind of dish, not the restaurant's own plate, because the dataset has none.
+  Photographers and licences are listed in `frontend/public/photo-credits.html`.
+- The delivery address is never sent to Gemini.
 - Two extra MCP tools: `update_cart_item` sets an exact quantity ("make it two"), and `update_profile`
   saves lasting facts such as an allergy.
 - An AI assistant can make a profile stricter, never looser. Removing an allergy, relaxing a diet or
@@ -71,3 +74,4 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 25 Dec 2026 | Claude Code | Fixed search matching dishes by restaurant name; wrote the streaming chat endpoint and its tests |
 | 25 Dec 2026 | Claude Code | Built the React page (login, sign-up, chat, bag). Colours and layout ideas came from a Google AI Studio restaurant template |
 | 25 Dec 2026 | Claude Code | Built the profile page |
+| 25 Dec 2026 | Claude Code | Added food photos from Wikimedia Commons and the changing backdrop; kept the delivery address away from Gemini |

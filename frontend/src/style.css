@@ -43,11 +43,22 @@ h2 { font-size: 27px; }
 .btn-cream:hover:enabled { background: var(--stone); }
 .link { min-height: 44px; font-size: 16px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
 
+/* ---------- food photos ---------- */
+.food { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; }
+.food[hidden] { display: none; }
+.photos { display: flex; flex-wrap: wrap; gap: 10px; }
+.ticket .food { width: 96px; height: 96px; }
+.hero, .chat { position: relative; isolation: isolate; }
+.backdrop { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
+.backdrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 1.6s; }
+.backdrop .shown { opacity: 0.3; }
+
 /* ---------- login ---------- */
 .login { min-height: 100dvh; display: grid; grid-template-columns: 1.2fr 1fr; background: var(--stone); color: var(--olive); }
 .hero { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 24px; padding: var(--gap); }
 .hero h1 { margin-top: auto; max-width: 11ch; font-size: clamp(38px, 5vw, 80px); line-height: 1; }
-.hero p { max-width: 42ch; font-size: 18px; }
+.hero p { max-width: 42ch; font-size: 18px; font-weight: 500; color: var(--cream-ink); }
+.credits { width: fit-content; font-size: 15px; color: var(--cream-ink); }
 .card { display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: var(--gap); background: var(--cream); color: var(--cream-ink); }
 .card label { display: grid; gap: 4px; font-size: 16px; font-weight: 700; }
 .card input:not([type='checkbox']), .card select {
@@ -75,7 +86,7 @@ legend { margin-bottom: 6px; padding: 0; font-size: 16px; font-weight: 700; }
 .welcome { margin-block: auto; }
 .welcome h1 { max-width: 15ch; font-size: clamp(36px, 4.4vw, 60px); margin-bottom: 28px; }
 .ideas { display: flex; flex-wrap: wrap; gap: 10px; }
-.idea { min-height: 44px; padding: 8px 16px; border: var(--rule); border-radius: 4px; font-size: 15px; text-align: left; }
+.idea { background: var(--paper); min-height: 44px; padding: 8px 16px; border: var(--rule); border-radius: 4px; font-size: 15px; text-align: left; }
 .idea:hover { background: var(--surface); }
 
 .messages .mine { width: fit-content; max-width: min(80%, 560px); margin-right: max(0px, calc((100% - 720px) / 2)); margin-left: auto; padding: 10px 16px; border-radius: 6px; background: var(--cream); color: var(--cream-ink); overflow-wrap: anywhere; }
@@ -109,9 +120,9 @@ legend { margin-bottom: 6px; padding: 0; font-size: 16px; font-weight: 700; }
 /* ---------- bag ---------- */
 .bag { display: flex; flex-direction: column; gap: 8px; padding: 32px 28px; overflow-y: auto; background: var(--void); border-left: var(--rule); }
 .lines { margin: 16px 0; }
-.lines li { display: grid; grid-template-columns: 1fr auto; gap: 8px 16px; padding: 14px 0; border-top: var(--rule); font-weight: 500; }
+.lines li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px 16px; padding: 14px 0; border-top: var(--rule); font-weight: 500; }
 .price, .total { font-variant-numeric: tabular-nums; }
-.quantity { display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }
+.quantity { grid-column: 2 / -1; display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; }
 .quantity button { width: 36px; height: 36px; border: var(--rule); border-radius: 4px; }
 .quantity button:hover:enabled { background: var(--surface); }
 .bag-foot { display: grid; gap: 4px; margin-top: auto; }
@@ -121,7 +132,7 @@ legend { margin-bottom: 6px; padding: 0; font-size: 16px; font-weight: 700; }
 /* ---------- small screens ---------- */
 @media (max-width: 960px) {
   .login { grid-template-columns: 1fr; }
-  .hero { position: static; height: auto; }
+  .hero { position: relative; height: auto; }
   .hero h1 { margin-top: 24px; max-width: 16ch; }
   .home { grid-template-columns: minmax(0, 1fr); }
   .bag-button, .bag-close { display: block; }
@@ -135,4 +146,4 @@ legend { margin-bottom: 6px; padding: 0; font-size: 16px; font-weight: 700; }
   .top-bar .link { font-size: 15px; }
   .btn { padding: 0 14px; }
 }
-@media (prefers-reduced-motion: reduce) { .thinking { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .thinking { animation: none; } .backdrop img { transition: none; } }

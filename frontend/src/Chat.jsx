@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import FoodBackdrop from './FoodBackdrop'
+import FoodPhoto from './FoodPhoto'
 import { describeStep } from './steps'
 
 const IDEAS = [
@@ -22,6 +24,7 @@ export default function Chat({ messages, busy, send }) {
 
   return (
     <main className="chat">
+      {messages.length === 0 && <FoodBackdrop />}
       <div className="messages" aria-live="polite">
         {messages.length === 0 && (
           <div className="welcome">
@@ -50,7 +53,7 @@ export default function Chat({ messages, busy, send }) {
   )
 }
 
-function Reply({ text, steps, error, question, working, canConfirm, send }) {
+function Reply({ text, steps, error, question, dishes = [], working, canConfirm, send }) {
   return (
     <div className="reply">
       {steps.length > 0 && (
@@ -67,6 +70,7 @@ function Reply({ text, steps, error, question, working, canConfirm, send }) {
       {error && <p className="problem" role="alert">{error}</p>}
       {question && (
         <div className="ticket">
+          <div className="photos">{dishes.map((dish) => <FoodPhoto key={dish} dish={dish} />)}</div>
           <p className="words">{withBold(question)}</p>
           {canConfirm && <button className="btn" onClick={() => send('yes')}>Yes, place order</button>}
         </div>

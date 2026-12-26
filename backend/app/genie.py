@@ -121,10 +121,10 @@ async def run_tool(mcp: Client, name: str, arguments: dict) -> dict:
     return {"error": result.content[0].text} if result.is_error else result.structured_content
 
 
-def without_id(result: dict) -> dict:
-    """What Gemini and the browser may see: everything except the confirmation id."""
-    return {key: without_id(value) if isinstance(value, dict) else value
-            for key, value in result.items() if key not in ("confirmation_id", "next_step")}
+def without_private(result: dict) -> dict:
+    """What Gemini may see: not the confirmation id, and not the user's address, which it never needs."""
+    return {key: without_private(value) if isinstance(value, dict) else value
+            for key, value in result.items() if key not in ("confirmation_id", "next_step", "delivery_address")}
 
 
 # ---------- one message ----------
@@ -160,7 +160,7 @@ async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
             if waiting and is_clear_yes(message):  # the only place an order can be placed
                 yield {"type": "tool_call", "name": "place_order", "arguments": {}}
                 order = await run_tool(mcp, "place_order", {"confirmation_id": waiting})
-                yield {"type": "tool_result", "name": "place_order", "result": without_id(order)}
+                yield {"type": "tool_result", "name": "place_order", "result": without_private(order)}
                 if any(code in order.get("error", "") for code in ("CART_CHANGED", "CONFIRMATION_EXPIRED")):
                     # Nothing to think about: show the order as it is now, and ask again.
                     why = "your bag changed or the preview expired, so please check it again"
@@ -186,7 +186,8 @@ async def reply(message: str, token: str, user_id: int) -> AsyncIterator[dict]:
             yield {"type": "text", "text": f"\n\n⚠️ {warning}"}
         if turn.preview:
             # Kept out of the history: when Gemini saw this text, it started writing its own copies.
-            yield {"type": "confirm", "text": "\n\n" + question_text(turn.preview)}
+            names = [item["name"] for item in turn.preview["cart"]["items"]]
+            yield {"type": "confirm", "text": "\n\n" + question_text(turn.preview), "dishes": names}
         await run_in_threadpool(save_chat, user_id, history,
                                 turn.preview["confirmation_id"] if turn.preview else None)
     finally:
@@ -235,7 +236,7 @@ async def _ask_gemini(mcp: Client, user_id: int, turn: Turn) -> AsyncIterator[di
 
         results = []
         for call in calls:
-            yield {"type": "tool_call", "name": call.name, "arguments": without_id(call.args or {})}
+            yield {"type": "tool_call", "name": call.name, "arguments": without_private(call.args or {})}
             if call.name in HIDDEN_TOOLS:
                 result = {"error": "You can't do this. Only the user's yes places an order."}
             else:
@@ -245,7 +246,7 @@ async def _ask_gemini(mcp: Client, user_id: int, turn: Turn) -> AsyncIterator[di
                 turn.untracked.append(warning)
             if call.name == "preview_order":
                 turn.preview = None if "error" in result else result
-            result = without_id(result)
+            result = without_private(result)
             yield {"type": "tool_result", "name": call.name, "result": result}
             results.append(types.Part(function_response=types.FunctionResponse(
                 id=call.id, name=call.name, response=result)))

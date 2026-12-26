@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from './api'
+import FoodPhoto from './FoodPhoto'
 
 export default function Cart({ cart, open, busy, onChange, onCheckOut, onClose }) {
   const [problem, setProblem] = useState('')
@@ -22,6 +23,7 @@ export default function Cart({ cart, open, busy, onChange, onCheckOut, onClose }
       <ul className="lines">
         {cart.items.map((item) => (
           <li key={item.dish_id}>
+            <FoodPhoto dish={item.name} />
             <span>{item.name}</span>
             <span className="price">₹{item.line_total}</span>
             <span className="quantity">

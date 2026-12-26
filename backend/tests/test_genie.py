@@ -123,6 +123,8 @@ def test_confirmation_id_is_hidden(user, gemini):
     events = chat(api, "checkout")
     assert events[1]["result"]["cart"]["total"] == 343
     assert "cnf_" not in json.dumps(events) + gemini.everything_seen()
+    assert "City centre" not in gemini.everything_seen()  # nor does Gemini get the address
+    assert "City centre" in events[-1]["text"] and events[-1]["dishes"] == ["Mysore Masala Dosa"]
 
 
 def test_multi_turn_edit(user, gemini):

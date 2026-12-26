@@ -25,7 +25,7 @@ export function useChat(refreshCart) {
     } else if (event.type === 'error') {
       updateReply(() => ({ error: event.message }))
     } else if (event.type === 'confirm') {
-      updateReply(() => ({ question: event.text }))
+      updateReply(() => ({ question: event.text, dishes: event.dishes }))
     } else {
       updateReply((reply) => ({ text: reply.text + event.text }))
     }
