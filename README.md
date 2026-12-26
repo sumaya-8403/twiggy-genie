@@ -24,6 +24,16 @@ The database is created and filled from the dataset on first start. API docs: ht
 
 Tests: `python -m pytest -q`
 
+## Put it online
+
+The `Dockerfile` builds the web page and the backend into one server, so one link has everything:
+the page at `/`, the API at `/api` and the MCP server at `/mcp`.
+
+1. Create a free Postgres database on [Neon](https://neon.com) and copy its connection string.
+2. On [Render](https://render.com), create a **Web Service** from this repo. It finds the `Dockerfile`.
+3. Set the health check path to `/health`, and add the environment variables `DATABASE_URL` (from Neon),
+   `GEMINI_API_KEY` and, if you want a complaints link, `SUPPORT_EMAIL`.
+
 ## Get a test token
 
 ```bash
@@ -48,6 +58,7 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | M6 Evals | To do |
 | G1 Streaming replies with a tool-call trace | Done |
 | G3 Live order tracking in the chat (SSE) | Done |
+| Bonus: voice ordering, speech in and out | Done, in browsers that support it (not Firefox) |
 
 ## Choices worth knowing
 
@@ -64,6 +75,9 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 - After an order, a message like "make it two" could mean that order or a new one, so Genie asks.
 - A delivered order can be reviewed. `SUPPORT_EMAIL` is the address shown for complaints; leave it out
   to hide the link.
+- Voice uses the browser's own speech tools. Chrome sends the sound to Google to turn it into text. A
+  spoken yes goes through the same check in code as a typed one.
+- The order simulator rests when no order is on the way, so the free database can sleep.
 - Two extra MCP tools: `update_cart_item` sets an exact quantity ("make it two"), and `update_profile`
   saves lasting facts such as an allergy.
 - An AI assistant can make a profile stricter, never looser. Removing an allergy, relaxing a diet or
@@ -83,3 +97,5 @@ Run `npx @modelcontextprotocol/inspector`, choose **Streamable HTTP**, use the U
 | 25 Dec 2026 | Claude Code | Built the profile page |
 | 25 Dec 2026 | Claude Code | Added food photos from Wikimedia Commons and the changing backdrop; kept the delivery address away from Gemini |
 | 25 Dec 2026 | Claude Code | Added the 3 option cards, the "current order or a new one?" question, live order status, reviews and the complaints email, with tests |
+| 26 Dec 2026 | Claude Code | Made one server for the page, API and MCP, wrote the `Dockerfile`, and let the simulator rest |
+| 26 Dec 2026 | Claude Code | Added voice ordering |

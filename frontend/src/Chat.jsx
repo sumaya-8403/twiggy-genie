@@ -4,6 +4,7 @@ import FoodPhoto from './FoodPhoto'
 import Options from './Options'
 import OrderCard from './OrderCard'
 import { describeStep } from './steps'
+import { canListen, speakReply, stopSpeaking, useVoice } from './useVoice'
 
 const IDEAS = [
   'Something spicy under ₹300, in 30 minutes',
@@ -17,9 +18,22 @@ export default function Chat({ messages, busy, send }) {
 
   useEffect(() => { end.current.scrollIntoView({ block: 'end' }) }, [messages, busy]) // the yes button appears when busy ends
 
+  // Speak to Genie and it speaks back. Type and it stays quiet.
+  const askedAloud = useRef(false)
+  const voice = useVoice({
+    onHearing: setText,
+    onHeard: (words) => { askedAloud.current = true; setText(''); send(words) },
+  })
+  useEffect(() => {
+    if (busy || !askedAloud.current) return
+    askedAloud.current = false
+    speakReply(messages.at(-1))
+  }, [busy])
+
   function submit(event) {
     event.preventDefault()
     if (!text.trim() || busy) return
+    stopSpeaking()
     send(text.trim())
     setText('')
   }
@@ -48,8 +62,17 @@ export default function Chat({ messages, busy, send }) {
       <form className="composer" onSubmit={submit}>
         <label className="visually-hidden" htmlFor="message">Message Genie</label>
         <input id="message" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000}
-               placeholder="Something spicy, under ₹300…" autoComplete="off" />
-        <button className="btn" disabled={busy || !text.trim()}>Send</button>
+               placeholder={voice.listening ? 'Listening…' : 'Something spicy, under ₹300…'} autoComplete="off" />
+        {canListen && (
+          <button type="button" className={voice.listening ? 'btn mic on' : 'btn mic'} disabled={busy} onClick={voice.listen}
+                  aria-label={voice.listening ? 'Stop listening' : 'Speak your order'}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </button>
+        )}
+        <button className="btn" disabled={busy || voice.listening || !text.trim()}>Send</button>
+        {voice.problem && <p className="problem" role="alert">{voice.problem}</p>}
       </form>
     </main>
   )
